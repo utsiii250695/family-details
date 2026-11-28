@@ -11,7 +11,7 @@ import {
 
 interface LockScreenProps {
   apiUrl: string;
-  onUnlockLive: (apiUrl: string, password: string) => Promise<void>;
+  onUnlockLive: (apiUrl: string, password: string, rememberDevice: boolean) => Promise<void>;
 }
 
 export const LockScreen: React.FC<LockScreenProps> = ({
@@ -19,6 +19,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({
   onUnlockLive,
 }) => {
   const [password, setPassword] = useState('');
+  const [rememberDevice, setRememberDevice] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -32,7 +33,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({
     }
     setLoading(true);
     try {
-      await onUnlockLive(apiUrl, password);
+      await onUnlockLive(apiUrl, password, rememberDevice);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setError(
@@ -92,6 +93,16 @@ export const LockScreen: React.FC<LockScreenProps> = ({
                 </button>
               </div>
             </div>
+
+            <label className="flex items-center gap-2.5 text-xs text-slate-600 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={rememberDevice}
+                onChange={(e) => setRememberDevice(e.target.checked)}
+                className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              <span>Keep me signed in on this device</span>
+            </label>
 
             {error && (
               <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-xs text-rose-700">

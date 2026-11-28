@@ -10,6 +10,8 @@ import {
   AlertCircle,
   X,
   UserPlus,
+  Loader2,
+  ShieldCheck,
 } from 'lucide-react';
 import { DEFAULT_API_URL } from './config';
 import {
@@ -49,6 +51,78 @@ import { AlertsView } from './components/views/AlertsView';
 import { SyncSetupView } from './components/views/SyncSetupView';
 
 const STORAGE_API_KEY = 'family_vault_gas_url';
+const SESSION_AUTH_KEY = 'family_vault_session_v1';
+const SESSION_CACHE_KEY = 'family_vault_cache_v1';
+const SESSION_TAB_KEY = 'family_vault_active_tab';
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days when "Keep me signed in" is checked
+
+interface StoredSession {
+  apiUrl: string;
+  password: string;
+  expiresAt: number;
+}
+
+function readStoredSession(): StoredSession | null {
+  try {
+    const raw = sessionStorage.getItem(SESSION_AUTH_KEY) || localStorage.getItem(SESSION_AUTH_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredSession;
+    if (!parsed?.password || !parsed?.apiUrl) return null;
+    if (parsed.expiresAt && Date.now() > parsed.expiresAt) {
+      clearStoredSession();
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredSession(apiUrl: string, password: string, rememberDevice: boolean) {
+  const payload: StoredSession = {
+    apiUrl,
+    password,
+    expiresAt: Date.now() + SESSION_TTL_MS,
+  };
+  const serialized = JSON.stringify(payload);
+  sessionStorage.setItem(SESSION_AUTH_KEY, serialized);
+  if (rememberDevice) {
+    localStorage.setItem(SESSION_AUTH_KEY, serialized);
+  } else {
+    localStorage.removeItem(SESSION_AUTH_KEY);
+  }
+}
+
+function clearStoredSession() {
+  sessionStorage.removeItem(SESSION_AUTH_KEY);
+  sessionStorage.removeItem(SESSION_CACHE_KEY);
+  localStorage.removeItem(SESSION_AUTH_KEY);
+}
+
+interface CachedSnapshot {
+  data: VaultData;
+  spreadsheetName: string;
+  spreadsheetUrl: string;
+  syncedAt: string;
+}
+
+function readCachedSnapshot(): CachedSnapshot | null {
+  try {
+    const raw = sessionStorage.getItem(SESSION_CACHE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as CachedSnapshot;
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedSnapshot(snap: CachedSnapshot) {
+  try {
+    sessionStorage.setItem(SESSION_CACHE_KEY, JSON.stringify(snap));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 const TAB_TITLES: Record<NavTab, { title: string; subtitle: string }> = {
   overview: { title: 'Family Command Center', subtitle: 'Consolidated wealth, policies, cashflow & urgent flags' },
@@ -66,6 +140,9 @@ const TAB_TITLES: Record<NavTab, { title: string; subtitle: string }> = {
 };
 
 export function App() {
+  const initialSession = useMemo(() => readStoredSession(), []);
+  const initialCache = useMemo(() => (initialSession ? readCachedSnapshot() : null), [initialSession]);
+
   // Always use the pre-configured Google Apps Script URL (overrideable via ?api= if ever needed)
   const [apiUrl, setApiUrl] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -74,18 +151,22 @@ export function App() {
       localStorage.setItem(STORAGE_API_KEY, fromParam);
       return fromParam;
     }
-    return DEFAULT_API_URL;
+    return initialSession?.apiUrl || DEFAULT_API_URL;
   });
 
-  const [unlocked, setUnlocked] = useState(false);
+  const [unlocked, setUnlocked] = useState<boolean>(Boolean(initialSession && initialCache));
+  const [restoring, setRestoring] = useState<boolean>(Boolean(initialSession && !initialCache));
   const [mode, setMode] = useState<'live' | 'local'>('live');
-  const [password, setPassword] = useState('');
-  const [spreadsheetName, setSpreadsheetName] = useState('');
-  const [spreadsheetUrl, setSpreadsheetUrl] = useState('');
-  const [syncedAt, setSyncedAt] = useState('');
-  const [data, setData] = useState<VaultData>(EMPTY_VAULT_DATA);
+  const [password, setPassword] = useState<string>(initialSession?.password || '');
+  const [spreadsheetName, setSpreadsheetName] = useState<string>(initialCache?.spreadsheetName || '');
+  const [spreadsheetUrl, setSpreadsheetUrl] = useState<string>(initialCache?.spreadsheetUrl || '');
+  const [syncedAt, setSyncedAt] = useState<string>(initialCache?.syncedAt || '');
+  const [data, setData] = useState<VaultData>(initialCache?.data || EMPTY_VAULT_DATA);
 
-  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [activeTab, setActiveTab] = useState<NavTab>(() => {
+    const saved = sessionStorage.getItem(SESSION_TAB_KEY) as NavTab | null;
+    return saved && saved in TAB_TITLES ? saved : 'overview';
+  });
   const [memberFilter, setMemberFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [privacyMode, setPrivacyMode] = useState(false);
@@ -127,7 +208,70 @@ export function App() {
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
-  const handleUnlockLive = async (url: string, pwd: string) => {
+  // Persist active tab across page refreshes
+  useEffect(() => {
+    sessionStorage.setItem(SESSION_TAB_KEY, activeTab);
+  }, [activeTab]);
+
+  // Keep session cache fresh whenever data changes while unlocked
+  useEffect(() => {
+    if (unlocked && mode === 'live') {
+      saveCachedSnapshot({ data, spreadsheetName, spreadsheetUrl, syncedAt });
+    }
+  }, [unlocked, mode, data, spreadsheetName, spreadsheetUrl, syncedAt]);
+
+  // Silently restore & re-sync saved session on mount/refresh
+  useEffect(() => {
+    if (!initialSession) return;
+    let cancelled = false;
+    const restore = async () => {
+      setRefreshing(true);
+      try {
+        const [auth, fetched] = await Promise.all([
+          verifyAndPing(initialSession.apiUrl, initialSession.password),
+          fetchAllData(initialSession.apiUrl, initialSession.password),
+        ]);
+        if (cancelled) return;
+        if (!auth.ok || !fetched.ok || !fetched.data) {
+          if (auth.error === 'INVALID_PASSWORD' || fetched.error === 'INVALID_PASSWORD') {
+            clearStoredSession();
+            setUnlocked(false);
+            setPassword('');
+            setData(EMPTY_VAULT_DATA);
+          }
+          return;
+        }
+        const name = auth.spreadsheetName || 'Family Vault Sheet';
+        const sUrl = auth.spreadsheetUrl || '';
+        const stamp = fetched.syncedAt || new Date().toISOString();
+        setApiUrl(initialSession.apiUrl);
+        setPassword(initialSession.password);
+        setMode('live');
+        setSpreadsheetName(name);
+        setSpreadsheetUrl(sUrl);
+        setData(fetched.data);
+        setSyncedAt(stamp);
+        setUnlocked(true);
+        saveCachedSnapshot({ data: fetched.data, spreadsheetName: name, spreadsheetUrl: sUrl, syncedAt: stamp });
+      } catch {
+        // Keep cached view if already unlocked; if not yet unlocked, fall back to lock screen
+        if (!cancelled && !initialCache) {
+          setUnlocked(false);
+        }
+      } finally {
+        if (!cancelled) {
+          setRestoring(false);
+          setRefreshing(false);
+        }
+      }
+    };
+    restore();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialSession, initialCache]);
+
+  const handleUnlockLive = async (url: string, pwd: string, rememberDevice: boolean) => {
     const auth = await verifyAndPing(url, pwd);
     if (!auth.ok) {
       throw new Error(auth.error || 'Authentication failed');
@@ -136,14 +280,21 @@ export function App() {
     if (!fetched.ok || !fetched.data) {
       throw new Error(fetched.error || 'Failed to load data from Google Sheet');
     }
+    const name = auth.spreadsheetName || 'Family Vault Sheet';
+    const sUrl = auth.spreadsheetUrl || '';
+    const stamp = fetched.syncedAt || new Date().toISOString();
+
     localStorage.setItem(STORAGE_API_KEY, url);
+    saveStoredSession(url, pwd, rememberDevice);
+    saveCachedSnapshot({ data: fetched.data, spreadsheetName: name, spreadsheetUrl: sUrl, syncedAt: stamp });
+
     setApiUrl(url);
     setPassword(pwd);
     setMode('live');
-    setSpreadsheetName(auth.spreadsheetName || 'Family Vault Sheet');
-    setSpreadsheetUrl(auth.spreadsheetUrl || '');
+    setSpreadsheetName(name);
+    setSpreadsheetUrl(sUrl);
     setData(fetched.data);
-    setSyncedAt(fetched.syncedAt || new Date().toISOString());
+    setSyncedAt(stamp);
     setUnlocked(true);
 
     // If sheet is completely empty on first login, route user straight to Sync & Setup so they can 1-click seed!
@@ -157,7 +308,9 @@ export function App() {
   };
 
   const handleLock = () => {
+    clearStoredSession();
     setUnlocked(false);
+    setRestoring(false);
     setPassword('');
     setData(EMPTY_VAULT_DATA);
     setSearchQuery('');
@@ -404,6 +557,22 @@ export function App() {
     set.add('Family');
     return Array.from(set).sort();
   }, [dynamicMembers, data.Contacts]);
+
+  if (restoring) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 flex items-center justify-center p-4">
+        <div className="text-center space-y-4">
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-indigo-500/15 border border-indigo-400/30 text-indigo-400">
+            <ShieldCheck className="w-8 h-8" />
+          </div>
+          <div className="flex items-center justify-center gap-2 text-white font-semibold text-sm">
+            <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
+            Restoring Family Vault…
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!unlocked) {
     return (
