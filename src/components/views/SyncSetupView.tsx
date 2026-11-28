@@ -92,8 +92,7 @@ export const SyncSetupView: React.FC<SyncSetupViewProps> = ({
   };
 
   const handleCopyBookmark = () => {
-    const base = window.location.origin + window.location.pathname;
-    const shareUrl = `${base}?api=${encodeURIComponent(apiUrl)}`;
+    const shareUrl = window.location.origin + window.location.pathname;
     navigator.clipboard.writeText(shareUrl);
     setCopiedBookmark(true);
     setTimeout(() => setCopiedBookmark(false), 2000);
@@ -101,6 +100,26 @@ export const SyncSetupView: React.FC<SyncSetupViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {totalRecords === 0 && (
+        <div className="p-5 rounded-2xl bg-indigo-600 text-white shadow-md flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-sm font-bold">Your Google Sheet is connected — populate all 246 family records in 1 click!</div>
+            <p className="text-xs text-indigo-100">
+              Upload your local <code className="px-1.5 py-0.5 bg-white/15 rounded font-mono">family-vault-seed.json</code> once. After that, anyone in your family simply enters the password and all data loads automatically.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={importing}
+            onClick={() => fileRef.current?.click()}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-indigo-700 hover:bg-indigo-50 text-xs font-bold shadow-xs cursor-pointer shrink-0"
+          >
+            {importing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+            {importing ? 'Populating Google Sheet…' : 'Upload family-vault-seed.json'}
+          </button>
+        </div>
+      )}
+
       {/* Connection Card */}
       <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -155,9 +174,9 @@ export const SyncSetupView: React.FC<SyncSetupViewProps> = ({
         {mode === 'live' && apiUrl && (
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="min-w-0">
-              <div className="font-semibold text-slate-700">Family Quick-Access Bookmark URL (no password included)</div>
+              <div className="font-semibold text-slate-700">Family Link (share with family — password-only login)</div>
               <div className="text-[11px] text-slate-500 truncate max-w-xl font-mono mt-0.5">
-                {window.location.origin + window.location.pathname}?api={encodeURIComponent(apiUrl).slice(0, 40)}…
+                {window.location.origin + window.location.pathname}
               </div>
             </div>
             <button
@@ -165,7 +184,7 @@ export const SyncSetupView: React.FC<SyncSetupViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:border-indigo-400 text-xs font-semibold text-slate-700 cursor-pointer"
             >
               {copiedBookmark ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-              {copiedBookmark ? 'Copied!' : 'Copy Family Link'}
+              {copiedBookmark ? 'Copied!' : 'Copy Link'}
             </button>
           </div>
         )}

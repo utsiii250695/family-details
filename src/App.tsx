@@ -10,6 +10,7 @@ import {
   AlertCircle,
   X,
 } from 'lucide-react';
+import { DEFAULT_API_URL } from './config';
 import { AlertRecord, BaseRecord, EMPTY_VAULT_DATA, TableName, VaultData } from './types/vault';
 import {
   addRecord,
@@ -53,7 +54,7 @@ const TAB_TITLES: Record<NavTab, { title: string; subtitle: string }> = {
 };
 
 export function App() {
-  // Read API URL from ?api=... or localStorage
+  // Always use the pre-configured Google Apps Script URL (overrideable via ?api= if ever needed)
   const [apiUrl, setApiUrl] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search);
     const fromParam = params.get('api');
@@ -61,7 +62,7 @@ export function App() {
       localStorage.setItem(STORAGE_API_KEY, fromParam);
       return fromParam;
     }
-    return localStorage.getItem(STORAGE_API_KEY) || '';
+    return DEFAULT_API_URL;
   });
 
   const [unlocked, setUnlocked] = useState(false);
@@ -75,7 +76,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [memberFilter, setMemberFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
-  const [privacyMode, setPrivacyMode] = useState(true);
+  const [privacyMode, setPrivacyMode] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -133,15 +134,6 @@ export function App() {
     } else {
       showToast('success', `Unlocked & synced ${totalRows} records from Google Sheet.`);
     }
-  };
-
-  const handleUnlockLocal = (localData: VaultData, fileName: string) => {
-    setMode('local');
-    setData(localData);
-    setSpreadsheetName(fileName);
-    setSyncedAt(new Date().toISOString());
-    setUnlocked(true);
-    showToast('success', `Loaded ${fileName} in Local Preview Mode.`);
   };
 
   const handleLock = () => {
@@ -251,6 +243,7 @@ export function App() {
       if (!res.ok || !res.data) throw new Error(res.error || 'Bulk seed failed');
       setData(res.data);
       setSyncedAt(res.syncedAt || new Date().toISOString());
+      setActiveTab('overview');
       showToast('success', 'All 13 Google Sheet tabs populated!');
     } else {
       setData(incoming);
@@ -281,9 +274,8 @@ export function App() {
   if (!unlocked) {
     return (
       <LockScreen
-        initialApiUrl={apiUrl}
+        apiUrl={apiUrl}
         onUnlockLive={handleUnlockLive}
-        onUnlockLocal={handleUnlockLocal}
       />
     );
   }
