@@ -33,6 +33,8 @@ import {
 } from './services/vaultApi';
 import { LockScreen } from './components/LockScreen';
 import { NavTab, Sidebar } from './components/Sidebar';
+import { MobileBottomNav } from './components/MobileBottomNav';
+import { InstallAppBanner } from './components/InstallAppBanner';
 import { RecordModal } from './components/RecordModal';
 import { AddMemberModal, MemberFormPayload, serializeMemberMeta } from './components/AddMemberModal';
 import { OverviewView } from './components/views/OverviewView';
@@ -705,7 +707,8 @@ export function App() {
         </header>
 
         {/* Main Content */}
-        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-6 pb-24 lg:pb-6 max-w-[1440px] w-full mx-auto">
+          <InstallAppBanner />
           {activeTab === 'overview' && (
             <OverviewView data={data} privacyMode={privacyMode} onNavigate={setActiveTab} />
           )}
@@ -861,10 +864,17 @@ export function App() {
         onDeleteMemberProfile={handleDeleteMemberProfile}
       />
 
+      {/* Mobile Bottom Navigation Bar */}
+      <MobileBottomNav
+        activeTab={activeTab}
+        onSelect={setActiveTab}
+        openAlertsCount={openAlertsCount}
+      />
+
       {/* Toast Notification */}
       {toast && (
         <div
-          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-xl border text-xs font-semibold ${
+          className={`fixed bottom-20 lg:bottom-5 right-4 sm:right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-xl border text-xs font-semibold ${
             toast.type === 'success'
               ? 'bg-slate-900 text-white border-slate-700'
               : 'bg-rose-600 text-white border-rose-500'
