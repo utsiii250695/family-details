@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Plus, Pencil, ScrollText, AlertTriangle, ChevronDown, ChevronUp, Users, Building, Scale } from 'lucide-react';
 import { BaseRecord, TableName, WillRecord } from '../../types/vault';
-import { formatDate, matchesMemberFilter } from '../../utils/formatters';
+import { formatDate, matchesPrimaryPerson } from '../../utils/formatters';
 
 interface WillsViewProps {
   wills: WillRecord[];
@@ -22,7 +22,7 @@ export const WillsView: React.FC<WillsViewProps> = ({
   const q = searchQuery.trim().toLowerCase();
 
   const filtered = wills.filter((w) => {
-    if (!matchesMemberFilter([w.testator, w.primary_bequest], memberFilter)) return false;
+    if (!matchesPrimaryPerson(w.testator, memberFilter)) return false;
     if (q) {
       const hay = `${w.testator} ${w.primary_bequest} ${w.immovable_assets} ${w.flagged_issues} ${w.full_text}`.toLowerCase();
       if (!hay.includes(q)) return false;

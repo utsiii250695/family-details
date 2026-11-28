@@ -90,6 +90,24 @@ export function matchesMemberFilter(textParts: (string | number | undefined)[], 
   return combined.includes(target);
 }
 
+/**
+ * Matches a single person's full name (e.g. "First Middle Last") by FIRST name only,
+ * preventing Indian patronymic middle names (father/husband name) from false-matching another member.
+ */
+export function matchesPrimaryPerson(fullName: string | number | undefined, memberShortName: string): boolean {
+  if (!memberShortName || memberShortName === 'All') return true;
+  const cleanFull = String(fullName ?? '').trim().toLowerCase();
+  const cleanTarget = memberShortName.trim().toLowerCase();
+  if (!cleanFull || !cleanTarget) return false;
+  if (cleanTarget === 'huf / family') return cleanFull.includes('huf') || cleanFull.includes('family');
+  return (
+    cleanFull === cleanTarget ||
+    cleanFull.startsWith(`${cleanTarget} `) ||
+    cleanFull.startsWith(`${cleanTarget}(`) ||
+    cleanFull.startsWith(`${cleanTarget},`)
+  );
+}
+
 export interface YoYYearSummary {
   year: number;
   months: Record<string, number>;

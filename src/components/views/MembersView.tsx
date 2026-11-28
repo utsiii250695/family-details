@@ -15,7 +15,14 @@ import {
   Plus,
 } from 'lucide-react';
 import { ContactRecord, MedicalRecord, TableName, VaultData } from '../../types/vault';
-import { formatDate, formatINR, getExpiryInfo, matchesMemberFilter, toNum } from '../../utils/formatters';
+import {
+  formatDate,
+  formatINR,
+  getExpiryInfo,
+  matchesMemberFilter,
+  matchesPrimaryPerson,
+  toNum,
+} from '../../utils/formatters';
 import { parseMemberMeta } from '../AddMemberModal';
 import { NavTab } from '../Sidebar';
 
@@ -118,7 +125,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
         const memberPolicies = data.Life_Insurance.filter(
           (p) =>
             (p.status === 'Active' || p.status === 'Paid-Up' || p.status === 'Annuity') &&
-            matchesMemberFilter([p.holder], shortName)
+            matchesPrimaryPerson(p.holder, shortName)
         );
         const lifeCover = memberPolicies.reduce((s, p) => s + toNum(p.sum_assured), 0);
 
@@ -126,25 +133,26 @@ export const MembersView: React.FC<MembersViewProps> = ({
           matchesMemberFilter([b.holders], shortName)
         ).length;
 
-        const memberDocs = data.Documents.filter((d) => matchesMemberFilter([d.member], shortName));
+        const memberDocs = data.Documents.filter((d) => matchesPrimaryPerson(d.member, shortName));
         const expiredDocsCount = memberDocs.filter(
           (d) => getExpiryInfo(d.expiry_date).state === 'expired'
         ).length;
 
         const medicinesCount = data.Medical.filter(
-          (m) => m.record_type === 'Medicine' && matchesMemberFilter([m.member], shortName)
+          (m) => m.record_type === 'Medicine' && matchesPrimaryPerson(m.member, shortName)
         ).length;
 
-        const hasWill = data.Wills.some((w) => matchesMemberFilter([w.testator], shortName));
+        const hasWill = data.Wills.some((w) => matchesPrimaryPerson(w.testator, shortName));
 
-        // Infer full name from Wills or Life Insurance if no explicit Contact profile yet
+        // Infer full name from Wills or Life Insurance using FIRST-name match only
+        // (avoids matching patronymic middle names like father's/husband's name)
         let inferredFullName = contact?.name || shortName;
         if (!contact) {
-          const matchingWill = data.Wills.find((w) => matchesMemberFilter([w.testator], shortName));
+          const matchingWill = data.Wills.find((w) => matchesPrimaryPerson(w.testator, shortName));
           if (matchingWill) inferredFullName = matchingWill.testator;
           else {
             const matchingPol = data.Life_Insurance.find((p) =>
-              matchesMemberFilter([p.holder], shortName)
+              matchesPrimaryPerson(p.holder, shortName)
             );
             if (matchingPol) inferredFullName = matchingPol.holder;
           }
