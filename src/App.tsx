@@ -1,0 +1,547 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Search,
+  Eye,
+  EyeOff,
+  Lock,
+  RefreshCw,
+  Menu,
+  CheckCircle2,
+  AlertCircle,
+  X,
+} from 'lucide-react';
+import { AlertRecord, BaseRecord, EMPTY_VAULT_DATA, TableName, VaultData } from './types/vault';
+import {
+  addRecord,
+  bulkSeedSheet,
+  deleteRecord,
+  fetchAllData,
+  updateRecord,
+  verifyAndPing,
+} from './services/vaultApi';
+import { LockScreen } from './components/LockScreen';
+import { NavTab, Sidebar } from './components/Sidebar';
+import { RecordModal } from './components/RecordModal';
+import { OverviewView } from './components/views/OverviewView';
+import { InsuranceView } from './components/views/InsuranceView';
+import { FixedDepositsView } from './components/views/FixedDepositsView';
+import { BankingView } from './components/views/BankingView';
+import { HealthView } from './components/views/HealthView';
+import {
+  ContactsView,
+  DocumentsView,
+  LockersUtilitiesView,
+} from './components/views/DocumentsContactsView';
+import { WillsView } from './components/views/WillsView';
+import { AlertsView } from './components/views/AlertsView';
+import { SyncSetupView } from './components/views/SyncSetupView';
+
+const STORAGE_API_KEY = 'family_vault_gas_url';
+
+const TAB_TITLES: Record<NavTab, { title: string; subtitle: string }> = {
+  overview: { title: 'Family Command Center', subtitle: 'Consolidated wealth, policies, cashflow & urgent flags' },
+  insurance: { title: 'Life Insurance & Premium Schedule', subtitle: 'Active policies, monthly matrix, 10-yr YoY, inflows & Jeevan Dhara' },
+  fds: { title: 'Fixed Deposits & Provisions', subtitle: 'Earmarked premium-funding FDs and complete FD register' },
+  banking: { title: 'Banking, PPF, Demat & EPF', subtitle: 'Savings, OD, PPF, Post Office NSS, Trading/Demat & UANs' },
+  health: { title: 'Mediclaim, Cards & Daily Medicines', subtitle: 'Health policies, blood groups, hospital IDs & prescriptions' },
+  documents: { title: 'Identity Documents & Cards', subtitle: 'Passports, DL, PAN, Aadhaar, Credit/Debit Cards & memberships' },
+  lockers: { title: 'Bank Lockers & Home Utilities', subtitle: 'Bank lockers, electricity & piped gas utility accounts' },
+  contacts: { title: 'Ready Reference Contacts', subtitle: 'Doctors, insurance agents, stock brokers & tax advisors' },
+  wills: { title: 'Wills & Estate Directives', subtitle: 'Family wills, bequest summaries, legal flags & verbatim text' },
+  alerts: { title: 'Alerts & Reconciliation Audit', subtitle: 'Expiries, missing nominees & cross-file discrepancies' },
+  sync: { title: 'Google Sheet Sync & Setup', subtitle: 'Live database connection, one-click seed import & backups' },
+};
+
+export function App() {
+  // Read API URL from ?api=... or localStorage
+  const [apiUrl, setApiUrl] = useState<string>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const fromParam = params.get('api');
+    if (fromParam) {
+      localStorage.setItem(STORAGE_API_KEY, fromParam);
+      return fromParam;
+    }
+    return localStorage.getItem(STORAGE_API_KEY) || '';
+  });
+
+  const [unlocked, setUnlocked] = useState(false);
+  const [mode, setMode] = useState<'live' | 'local'>('live');
+  const [password, setPassword] = useState('');
+  const [spreadsheetName, setSpreadsheetName] = useState('');
+  const [spreadsheetUrl, setSpreadsheetUrl] = useState('');
+  const [syncedAt, setSyncedAt] = useState('');
+  const [data, setData] = useState<VaultData>(EMPTY_VAULT_DATA);
+
+  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [memberFilter, setMemberFilter] = useState('All');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [privacyMode, setPrivacyMode] = useState(true);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Modal state
+  const [modalState, setModalState] = useState<{
+    isOpen: boolean;
+    table: TableName;
+    record: BaseRecord | null;
+    defaults?: Record<string, string | number>;
+  }>({ isOpen: false, table: 'Contacts', record: null });
+
+  // Toast state
+  const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const showToast = (type: 'success' | 'error', text: string) => {
+    setToast({ type, text });
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  // Keyboard shortcut Cmd/Ctrl+K for search
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        document.getElementById('vault-global-search')?.focus();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, []);
+
+  const handleUnlockLive = async (url: string, pwd: string) => {
+    const auth = await verifyAndPing(url, pwd);
+    if (!auth.ok) {
+      throw new Error(auth.error || 'Authentication failed');
+    }
+    const fetched = await fetchAllData(url, pwd);
+    if (!fetched.ok || !fetched.data) {
+      throw new Error(fetched.error || 'Failed to load data from Google Sheet');
+    }
+    localStorage.setItem(STORAGE_API_KEY, url);
+    setApiUrl(url);
+    setPassword(pwd);
+    setMode('live');
+    setSpreadsheetName(auth.spreadsheetName || 'Family Vault Sheet');
+    setSpreadsheetUrl(auth.spreadsheetUrl || '');
+    setData(fetched.data);
+    setSyncedAt(fetched.syncedAt || new Date().toISOString());
+    setUnlocked(true);
+
+    // If sheet is completely empty on first login, route user straight to Sync & Setup so they can 1-click seed!
+    const totalRows = Object.values(fetched.data).reduce((sum, arr) => sum + arr.length, 0);
+    if (totalRows === 0) {
+      setActiveTab('sync');
+      showToast('success', 'Connected! Upload family-vault-seed.json below to populate your Google Sheet.');
+    } else {
+      showToast('success', `Unlocked & synced ${totalRows} records from Google Sheet.`);
+    }
+  };
+
+  const handleUnlockLocal = (localData: VaultData, fileName: string) => {
+    setMode('local');
+    setData(localData);
+    setSpreadsheetName(fileName);
+    setSyncedAt(new Date().toISOString());
+    setUnlocked(true);
+    showToast('success', `Loaded ${fileName} in Local Preview Mode.`);
+  };
+
+  const handleLock = () => {
+    setUnlocked(false);
+    setPassword('');
+    setData(EMPTY_VAULT_DATA);
+    setSearchQuery('');
+  };
+
+  const handleRefresh = async () => {
+    if (mode !== 'live') return;
+    setRefreshing(true);
+    try {
+      const fetched = await fetchAllData(apiUrl, password);
+      if (!fetched.ok || !fetched.data) throw new Error(fetched.error || 'Sync failed');
+      setData(fetched.data);
+      setSyncedAt(fetched.syncedAt || new Date().toISOString());
+      showToast('success', 'Synced latest changes from Google Sheet.');
+    } catch (e) {
+      showToast('error', e instanceof Error ? e.message : 'Sync failed');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const openAddModal = (table: TableName, defaults?: Record<string, string | number>) => {
+    setModalState({ isOpen: true, table, record: null, defaults });
+  };
+
+  const openEditModal = (table: TableName, record: BaseRecord) => {
+    setModalState({ isOpen: true, table, record });
+  };
+
+  const handleSaveRecord = async (
+    table: TableName,
+    values: Record<string, unknown>,
+    existingId?: string
+  ) => {
+    if (mode === 'live') {
+      if (existingId) {
+        const res = await updateRecord(apiUrl, password, table, existingId, values);
+        if (!res.ok || !res.row) throw new Error(res.error || 'Update failed');
+        setData((prev) => ({
+          ...prev,
+          [table]: prev[table].map((item) => (item._id === existingId ? res.row! : item)),
+        }));
+        if (res.syncedAt) setSyncedAt(res.syncedAt);
+        showToast('success', `Updated record in ${table}.`);
+      } else {
+        const res = await addRecord(apiUrl, password, table, values);
+        if (!res.ok || !res.row) throw new Error(res.error || 'Insert failed');
+        setData((prev) => ({
+          ...prev,
+          [table]: [...prev[table], res.row!],
+        }));
+        if (res.syncedAt) setSyncedAt(res.syncedAt);
+        showToast('success', `Added new record to ${table}.`);
+      }
+    } else {
+      // Local mode CRUD
+      if (existingId) {
+        const updated = { ...values, _id: existingId } as BaseRecord;
+        setData((prev) => ({
+          ...prev,
+          [table]: prev[table].map((item) => (item._id === existingId ? updated : item)),
+        }));
+        showToast('success', `Updated record locally (not synced to Google Sheet).`);
+      } else {
+        const created = {
+          ...values,
+          _id: `${table.toLowerCase().slice(0, 4)}_${Date.now()}`,
+        } as BaseRecord;
+        setData((prev) => ({
+          ...prev,
+          [table]: [...prev[table], created],
+        }));
+        showToast('success', `Added record locally (export backup to save).`);
+      }
+    }
+  };
+
+  const handleDeleteRecord = async (table: TableName, id: string) => {
+    if (mode === 'live') {
+      const res = await deleteRecord(apiUrl, password, table, id);
+      if (!res.ok) throw new Error(res.error || 'Delete failed');
+      if (res.syncedAt) setSyncedAt(res.syncedAt);
+    }
+    setData((prev) => ({
+      ...prev,
+      [table]: prev[table].filter((item) => item._id !== id),
+    }));
+    showToast('success', `Deleted record from ${table}.`);
+  };
+
+  const handleQuickToggleAlert = async (alert: AlertRecord) => {
+    const nextStatus = alert.status === 'Resolved' ? 'Open' : 'Resolved';
+    const nextNotes =
+      nextStatus === 'Resolved' && !alert.resolution_notes
+        ? `Resolved on ${new Date().toISOString().slice(0, 10)}`
+        : alert.resolution_notes;
+    await handleSaveRecord('Alerts', { ...alert, status: nextStatus, resolution_notes: nextNotes }, alert._id);
+  };
+
+  const handleBulkImport = async (incoming: VaultData, replaceExisting: boolean) => {
+    if (mode === 'live') {
+      const res = await bulkSeedSheet(apiUrl, password, incoming, replaceExisting);
+      if (!res.ok || !res.data) throw new Error(res.error || 'Bulk seed failed');
+      setData(res.data);
+      setSyncedAt(res.syncedAt || new Date().toISOString());
+      showToast('success', 'All 13 Google Sheet tabs populated!');
+    } else {
+      setData(incoming);
+      setSyncedAt(new Date().toISOString());
+      showToast('success', 'Loaded dataset into local preview.');
+    }
+  };
+
+  const openAlertsCount = useMemo(
+    () => data.Alerts.filter((a) => a.status !== 'Resolved').length,
+    [data.Alerts]
+  );
+
+  // Dynamically derive family member filter pills from the loaded Google Sheet data
+  const dynamicMembers = useMemo(() => {
+    const set = new Set<string>();
+    data.Documents.forEach((d) => {
+      const m = String(d.member || '').trim();
+      if (m && m.toLowerCase() !== 'family') set.add(m);
+    });
+    data.Medical.forEach((m) => {
+      const name = String(m.member || '').trim();
+      if (name && name.toLowerCase() !== 'family') set.add(name);
+    });
+    return ['All', ...Array.from(set).sort(), 'HUF / Family'];
+  }, [data.Documents, data.Medical]);
+
+  if (!unlocked) {
+    return (
+      <LockScreen
+        initialApiUrl={apiUrl}
+        onUnlockLive={handleUnlockLive}
+        onUnlockLocal={handleUnlockLocal}
+      />
+    );
+  }
+
+  const meta = TAB_TITLES[activeTab];
+
+  return (
+    <div className="min-h-screen flex bg-slate-50 text-slate-900">
+      <Sidebar
+        activeTab={activeTab}
+        onSelect={setActiveTab}
+        openAlertsCount={openAlertsCount}
+        mode={mode}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
+      />
+
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Bar */}
+        <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200 px-4 sm:px-6 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(true)}
+                className="lg:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <div className="min-w-0">
+                <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate">{meta.title}</h1>
+                <p className="text-xs text-slate-500 hidden sm:block truncate">{meta.subtitle}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
+              {/* Search */}
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  id="vault-global-search"
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search vault… (⌘K)"
+                  className="w-full pl-9 pr-7 py-2 text-xs bg-slate-100 border border-transparent focus:bg-white focus:border-indigo-400 rounded-xl focus:outline-none transition-all"
+                />
+                {searchQuery && (
+                  <button
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2 top-2 text-slate-400 hover:text-slate-600"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              {/* Privacy Mask Toggle */}
+              <button
+                type="button"
+                onClick={() => setPrivacyMode((p) => !p)}
+                title={privacyMode ? 'Reveal sensitive numbers & amounts' : 'Mask sensitive numbers & amounts'}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer shrink-0 ${
+                  privacyMode
+                    ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
+                    : 'bg-white border-slate-300 text-slate-700 hover:border-indigo-300'
+                }`}
+              >
+                {privacyMode ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                <span className="hidden md:inline">{privacyMode ? 'Masked' : 'Visible'}</span>
+              </button>
+
+              {mode === 'live' && (
+                <button
+                  type="button"
+                  onClick={handleRefresh}
+                  disabled={refreshing}
+                  title="Sync from Google Sheet"
+                  className="p-2 rounded-xl border border-slate-300 bg-white hover:border-indigo-400 text-slate-600 cursor-pointer shrink-0"
+                >
+                  <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleLock}
+                title="Lock Vault"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer shrink-0"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Lock</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Family Member Filter Pills */}
+          {['insurance', 'fds', 'banking', 'health', 'documents', 'wills'].includes(activeTab) && (
+            <div className="flex items-center gap-1.5 mt-3 pt-2.5 border-t border-slate-100 overflow-x-auto">
+              <span className="text-[11px] font-semibold text-slate-400 mr-1 shrink-0">Member:</span>
+              {dynamicMembers.map((m) => (
+                <button
+                  key={m}
+                  onClick={() => setMemberFilter(m)}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                    memberFilter === m
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          )}
+        </header>
+
+        {/* Main Content */}
+        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+          {activeTab === 'overview' && (
+            <OverviewView data={data} privacyMode={privacyMode} onNavigate={setActiveTab} />
+          )}
+          {activeTab === 'insurance' && (
+            <InsuranceView
+              policies={data.Life_Insurance}
+              provisions={data.Premium_Provisions}
+              inflows={data.Maturity_Inflows}
+              jeevanDhara={data.Jeevan_Dhara}
+              memberFilter={memberFilter}
+              searchQuery={searchQuery}
+              privacyMode={privacyMode}
+              onAdd={openAddModal}
+              onEdit={openEditModal}
+            />
+          )}
+          {activeTab === 'fds' && (
+            <FixedDepositsView
+              fds={data.Fixed_Deposits}
+              provisions={data.Premium_Provisions}
+              memberFilter={memberFilter}
+              searchQuery={searchQuery}
+              privacyMode={privacyMode}
+              onAdd={openAddModal}
+              onEdit={openEditModal}
+            />
+          )}
+          {activeTab === 'banking' && (
+            <BankingView
+              accounts={data.Bank_Accounts}
+              memberFilter={memberFilter}
+              searchQuery={searchQuery}
+              privacyMode={privacyMode}
+              onAdd={openAddModal}
+              onEdit={openEditModal}
+            />
+          )}
+          {activeTab === 'health' && (
+            <HealthView
+              mediclaim={data.Mediclaim}
+              medical={data.Medical}
+              memberFilter={memberFilter}
+              searchQuery={searchQuery}
+              privacyMode={privacyMode}
+              onAdd={openAddModal}
+              onEdit={openEditModal}
+            />
+          )}
+          {activeTab === 'documents' && (
+            <DocumentsView
+              documents={data.Documents}
+              memberFilter={memberFilter}
+              searchQuery={searchQuery}
+              privacyMode={privacyMode}
+              onAdd={openAddModal}
+              onEdit={openEditModal}
+            />
+          )}
+          {activeTab === 'lockers' && (
+            <LockersUtilitiesView
+              items={data.Lockers_Utilities}
+              searchQuery={searchQuery}
+              privacyMode={privacyMode}
+              onAdd={openAddModal}
+              onEdit={openEditModal}
+            />
+          )}
+          {activeTab === 'contacts' && (
+            <ContactsView
+              contacts={data.Contacts}
+              searchQuery={searchQuery}
+              onAdd={openAddModal}
+              onEdit={openEditModal}
+            />
+          )}
+          {activeTab === 'wills' && (
+            <WillsView
+              wills={data.Wills}
+              memberFilter={memberFilter}
+              searchQuery={searchQuery}
+              onAdd={openAddModal}
+              onEdit={openEditModal}
+            />
+          )}
+          {activeTab === 'alerts' && (
+            <AlertsView
+              alerts={data.Alerts}
+              searchQuery={searchQuery}
+              onAdd={openAddModal}
+              onEdit={openEditModal}
+              onQuickToggleStatus={handleQuickToggleAlert}
+              onNavigate={setActiveTab}
+            />
+          )}
+          {activeTab === 'sync' && (
+            <SyncSetupView
+              mode={mode}
+              apiUrl={apiUrl}
+              spreadsheetName={spreadsheetName}
+              spreadsheetUrl={spreadsheetUrl}
+              syncedAt={syncedAt}
+              data={data}
+              onRefresh={handleRefresh}
+              onBulkImport={handleBulkImport}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Universal Add/Edit/Delete Modal */}
+      <RecordModal
+        isOpen={modalState.isOpen}
+        table={modalState.table}
+        record={modalState.record}
+        initialDefaults={modalState.defaults}
+        onClose={() => setModalState((s) => ({ ...s, isOpen: false }))}
+        onSave={handleSaveRecord}
+        onDelete={handleDeleteRecord}
+      />
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-xl border text-xs font-semibold ${
+            toast.type === 'success'
+              ? 'bg-slate-900 text-white border-slate-700'
+              : 'bg-rose-600 text-white border-rose-500'
+          }`}
+        >
+          {toast.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-white" />
+          )}
+          <span>{toast.text}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;

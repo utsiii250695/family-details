@@ -1,0 +1,22 @@
+# Dependencies & Build
+node_modules/
+dist/
+.vite/
+
+# Local private data & secrets — NEVER commit sensitive family data
+*.env
+*.env.*
+local-private-data/
+*seed*.json
+*backup*.json
+*.xlsx
+*.xls
+*.docx
+*.doc
+*.pdf
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
+*.log
