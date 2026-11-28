@@ -266,13 +266,15 @@ interface ContactsViewProps {
 
 export const ContactsView: React.FC<ContactsViewProps> = ({ contacts, searchQuery, onAdd, onEdit }) => {
   const q = searchQuery.trim().toLowerCase();
-  const filtered = contacts.filter((c) =>
-    !q
-      ? true
-      : `${c.category} ${c.name} ${c.phone} ${c.office_address} ${c.residence_address} ${c.notes}`
-          .toLowerCase()
-          .includes(q)
-  );
+  const filtered = contacts
+    .filter((c) => c.category !== 'Family Member')
+    .filter((c) =>
+      !q
+        ? true
+        : `${c.category} ${c.name} ${c.phone} ${c.office_address} ${c.residence_address} ${c.notes}`
+            .toLowerCase()
+            .includes(q)
+    );
 
   return (
     <div className="space-y-4">

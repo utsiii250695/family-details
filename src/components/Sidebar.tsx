@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   LayoutDashboard,
+  Users,
   Shield,
   PiggyBank,
   Landmark,
@@ -17,6 +18,7 @@ import {
 
 export type NavTab =
   | 'overview'
+  | 'members'
   | 'insurance'
   | 'fds'
   | 'banking'
@@ -45,6 +47,7 @@ const NAV_GROUPS: {
     label: 'Command Center',
     items: [
       { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+      { id: 'members', label: 'Family Members', icon: Users },
       { id: 'alerts', label: 'Alerts & Audit', icon: AlertTriangle },
     ],
   },

@@ -8,16 +8,20 @@ interface RecordModalProps {
   table: TableName;
   record: BaseRecord | null; // null = Add mode
   initialDefaults?: Record<string, string | number>;
+  memberSuggestions?: string[];
   onClose: () => void;
   onSave: (table: TableName, values: Record<string, unknown>, existingId?: string) => Promise<void>;
   onDelete?: (table: TableName, id: string) => Promise<void>;
 }
+
+const MEMBER_FIELD_KEYS = new Set(['member', 'holder', 'nominee', 'holders', 'testator', 'first_nominee', 'second_nominee']);
 
 export const RecordModal: React.FC<RecordModalProps> = ({
   isOpen,
   table,
   record,
   initialDefaults,
+  memberSuggestions = [],
   onClose,
   onSave,
   onDelete,
@@ -192,8 +196,16 @@ export const RecordModal: React.FC<RecordModalProps> = ({
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {memberSuggestions.length > 0 && (
+              <datalist id="vault-member-suggestions">
+                {memberSuggestions.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+            )}
             {schema.fields.map((field) => {
               const isMonthly = field.key.startsWith('monthly_');
+              const useMemberList = field.type === 'text' && MEMBER_FIELD_KEYS.has(field.key) && memberSuggestions.length > 0;
               return (
                 <div
                   key={field.key}
@@ -234,6 +246,7 @@ export const RecordModal: React.FC<RecordModalProps> = ({
                     <input
                       type={field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'}
                       step={field.type === 'number' ? 'any' : undefined}
+                      list={useMemberList ? 'vault-member-suggestions' : undefined}
                       value={formValues[field.key] ?? ''}
                       onChange={(e) => handleChange(field.key, e.target.value)}
                       placeholder={field.placeholder}

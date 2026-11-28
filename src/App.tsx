@@ -9,9 +9,18 @@ import {
   CheckCircle2,
   AlertCircle,
   X,
+  UserPlus,
 } from 'lucide-react';
 import { DEFAULT_API_URL } from './config';
-import { AlertRecord, BaseRecord, EMPTY_VAULT_DATA, TableName, VaultData } from './types/vault';
+import {
+  AlertRecord,
+  BaseRecord,
+  ContactRecord,
+  EMPTY_VAULT_DATA,
+  MedicalRecord,
+  TableName,
+  VaultData,
+} from './types/vault';
 import {
   addRecord,
   bulkSeedSheet,
@@ -23,7 +32,9 @@ import {
 import { LockScreen } from './components/LockScreen';
 import { NavTab, Sidebar } from './components/Sidebar';
 import { RecordModal } from './components/RecordModal';
+import { AddMemberModal, MemberFormPayload, serializeMemberMeta } from './components/AddMemberModal';
 import { OverviewView } from './components/views/OverviewView';
+import { MembersView } from './components/views/MembersView';
 import { InsuranceView } from './components/views/InsuranceView';
 import { FixedDepositsView } from './components/views/FixedDepositsView';
 import { BankingView } from './components/views/BankingView';
@@ -41,6 +52,7 @@ const STORAGE_API_KEY = 'family_vault_gas_url';
 
 const TAB_TITLES: Record<NavTab, { title: string; subtitle: string }> = {
   overview: { title: 'Family Command Center', subtitle: 'Consolidated wealth, policies, cashflow & urgent flags' },
+  members: { title: 'Family Members', subtitle: 'Add family members, manage profiles, blood groups & quick-add records' },
   insurance: { title: 'Life Insurance & Premium Schedule', subtitle: 'Active policies, monthly matrix, 10-yr YoY, inflows & Jeevan Dhara' },
   fds: { title: 'Fixed Deposits & Provisions', subtitle: 'Earmarked premium-funding FDs and complete FD register' },
   banking: { title: 'Banking, PPF, Demat & EPF', subtitle: 'Savings, OD, PPF, Post Office NSS, Trading/Demat & UANs' },
@@ -87,6 +99,14 @@ export function App() {
     record: BaseRecord | null;
     defaults?: Record<string, string | number>;
   }>({ isOpen: false, table: 'Contacts', record: null });
+
+  // Add/Edit Family Member Modal state
+  const [memberModalState, setMemberModalState] = useState<{
+    isOpen: boolean;
+    contact: ContactRecord | null;
+    bloodRecord: MedicalRecord | null;
+    prefillShortName?: string;
+  }>({ isOpen: false, contact: null, bloodRecord: null });
 
   // Toast state
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -252,24 +272,138 @@ export function App() {
     }
   };
 
+  const handleSaveMember = async (
+    payload: MemberFormPayload,
+    existingContactId?: string,
+    existingBloodId?: string
+  ) => {
+    // 1. Save / Update Family Member profile in Contacts tab (category = 'Family Member')
+    const contactValues: Record<string, unknown> = {
+      category: 'Family Member',
+      name: payload.fullName,
+      office_address: payload.shortName,
+      residence_address: serializeMemberMeta(payload.relationship, payload.dob),
+      phone: payload.phone,
+      email: payload.email,
+      notes: payload.notes,
+    };
+    await handleSaveRecord('Contacts', contactValues, existingContactId);
+
+    // 2. Save / Update Blood Group in Medical tab if provided
+    if (payload.bloodGroup) {
+      const bloodValues: Record<string, unknown> = {
+        record_type: 'Blood Group',
+        member: payload.shortName,
+        name: 'Blood Group',
+        dosage_or_id: payload.bloodGroup,
+        status: 'Active',
+        notes: '',
+      };
+      await handleSaveRecord('Medical', bloodValues, existingBloodId);
+    }
+
+    // 3. Optionally create starter IDs in Documents tab when adding a new member
+    const starterDocs: Record<string, unknown>[] = [];
+    if (payload.pan) {
+      starterDocs.push({
+        doc_type: 'PAN Card',
+        member: payload.shortName,
+        number: payload.pan,
+        issue_date: '',
+        expiry_date: '',
+        extra_details: 'Income Tax PAN',
+        status: 'Valid',
+        notes: '',
+      });
+    }
+    if (payload.aadhaar) {
+      starterDocs.push({
+        doc_type: 'Aadhaar Card',
+        member: payload.shortName,
+        number: payload.aadhaar,
+        issue_date: '',
+        expiry_date: '',
+        extra_details: 'UIDAI Aadhaar',
+        status: 'Valid',
+        notes: '',
+      });
+    }
+    if (payload.passportNo) {
+      starterDocs.push({
+        doc_type: 'Passport',
+        member: payload.shortName,
+        number: payload.passportNo,
+        issue_date: '',
+        expiry_date: payload.passportExpiry || '',
+        extra_details: '',
+        status: 'Valid',
+        notes: '',
+      });
+    }
+    if (payload.dlNo) {
+      starterDocs.push({
+        doc_type: 'Driving License',
+        member: payload.shortName,
+        number: payload.dlNo,
+        issue_date: '',
+        expiry_date: payload.dlExpiry || '',
+        extra_details: '',
+        status: 'Valid',
+        notes: '',
+      });
+    }
+
+    for (const doc of starterDocs) {
+      await handleSaveRecord('Documents', doc);
+    }
+
+    showToast(
+      'success',
+      existingContactId
+        ? `Updated profile for ${payload.fullName}.`
+        : `Added ${payload.fullName} to Family Vault${starterDocs.length ? ` (+${starterDocs.length} IDs)` : ''}!`
+    );
+  };
+
+  const handleDeleteMemberProfile = async (contactId: string) => {
+    await handleDeleteRecord('Contacts', contactId);
+  };
+
   const openAlertsCount = useMemo(
     () => data.Alerts.filter((a) => a.status !== 'Resolved').length,
     [data.Alerts]
   );
 
-  // Dynamically derive family member filter pills from the loaded Google Sheet data
+  // Dynamically derive family member filter pills from explicit Member profiles + Documents + Medical
   const dynamicMembers = useMemo(() => {
+    const map = new Map<string, string>();
+    const addName = (raw?: string) => {
+      const m = String(raw || '').trim();
+      if (!m) return;
+      const low = m.toLowerCase();
+      if (low === 'family' || low === 'all' || low.includes('huf')) return;
+      if (!map.has(low)) map.set(low, m);
+    };
+    data.Contacts.filter((c) => c.category === 'Family Member').forEach((c) => {
+      addName(c.office_address || c.name.split(/\s+/)[0]);
+    });
+    data.Documents.forEach((d) => addName(d.member));
+    data.Medical.forEach((m) => addName(m.member));
+    return ['All', ...Array.from(map.values()).sort(), 'HUF / Family'];
+  }, [data.Contacts, data.Documents, data.Medical]);
+
+  // Suggestions for RecordModal autocomplete (both short names and full names)
+  const memberSuggestions = useMemo(() => {
     const set = new Set<string>();
-    data.Documents.forEach((d) => {
-      const m = String(d.member || '').trim();
-      if (m && m.toLowerCase() !== 'family') set.add(m);
+    dynamicMembers.forEach((m) => {
+      if (m !== 'All' && m !== 'HUF / Family') set.add(m);
     });
-    data.Medical.forEach((m) => {
-      const name = String(m.member || '').trim();
-      if (name && name.toLowerCase() !== 'family') set.add(name);
+    data.Contacts.filter((c) => c.category === 'Family Member').forEach((c) => {
+      if (c.name) set.add(c.name);
     });
-    return ['All', ...Array.from(set).sort(), 'HUF / Family'];
-  }, [data.Documents, data.Medical]);
+    set.add('Family');
+    return Array.from(set).sort();
+  }, [dynamicMembers, data.Contacts]);
 
   if (!unlocked) {
     return (
@@ -389,6 +523,14 @@ export function App() {
                   {m}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => setMemberModalState({ isOpen: true, contact: null, bloodRecord: null })}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-colors cursor-pointer shrink-0 ml-1"
+              >
+                <UserPlus className="w-3 h-3" />
+                Add Member
+              </button>
             </div>
           )}
         </header>
@@ -397,6 +539,29 @@ export function App() {
         <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
           {activeTab === 'overview' && (
             <OverviewView data={data} privacyMode={privacyMode} onNavigate={setActiveTab} />
+          )}
+          {activeTab === 'members' && (
+            <MembersView
+              data={data}
+              searchQuery={searchQuery}
+              privacyMode={privacyMode}
+              onAddNewMember={() =>
+                setMemberModalState({ isOpen: true, contact: null, bloodRecord: null })
+              }
+              onEditMember={(contact, bloodRecord, shortName) =>
+                setMemberModalState({
+                  isOpen: true,
+                  contact,
+                  bloodRecord,
+                  prefillShortName: shortName,
+                })
+              }
+              onQuickAddRecord={openAddModal}
+              onInspectMember={(shortName, targetTab) => {
+                setMemberFilter(shortName);
+                setActiveTab(targetTab);
+              }}
+            />
           )}
           {activeTab === 'insurance' && (
             <InsuranceView
@@ -510,9 +675,21 @@ export function App() {
         table={modalState.table}
         record={modalState.record}
         initialDefaults={modalState.defaults}
+        memberSuggestions={memberSuggestions}
         onClose={() => setModalState((s) => ({ ...s, isOpen: false }))}
         onSave={handleSaveRecord}
         onDelete={handleDeleteRecord}
+      />
+
+      {/* Add / Edit Family Member Modal */}
+      <AddMemberModal
+        isOpen={memberModalState.isOpen}
+        existingContact={memberModalState.contact}
+        existingBloodRecord={memberModalState.bloodRecord}
+        prefillShortName={memberModalState.prefillShortName}
+        onClose={() => setMemberModalState((s) => ({ ...s, isOpen: false }))}
+        onSave={handleSaveMember}
+        onDeleteMemberProfile={handleDeleteMemberProfile}
       />
 
       {/* Toast Notification */}
