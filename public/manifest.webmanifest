@@ -1,9 +1,10 @@
 {
+  "id": "/family-details/",
   "name": "Family Vault",
   "short_name": "Family Vault",
   "description": "Private Family Wealth, Insurance, Health & Records Vault",
-  "start_url": "./",
-  "scope": "./",
+  "start_url": "/family-details/",
+  "scope": "/family-details/",
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#0f172a",

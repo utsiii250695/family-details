@@ -13,14 +13,17 @@ import {
   ScrollText,
   AlertTriangle,
   Settings,
+  Smartphone,
   X,
 } from 'lucide-react';
 import { NavTab } from './Sidebar';
+import { isRunningStandalone } from '../pwaInstall';
 
 interface MobileBottomNavProps {
   activeTab: NavTab;
   onSelect: (tab: NavTab) => void;
   openAlertsCount: number;
+  onOpenInstallApp: () => void;
 }
 
 const PRIMARY_TABS: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -45,8 +48,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   activeTab,
   onSelect,
   openAlertsCount,
+  onOpenInstallApp,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
+  const standalone = isRunningStandalone();
   const isMoreActive = MORE_TABS.some((t) => t.id === activeTab);
 
   const handleSelect = (tab: NavTab) => {
@@ -75,7 +80,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-2.5 pb-4">
+            <div className="grid grid-cols-2 gap-2.5 pb-3">
               {MORE_TABS.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
@@ -105,6 +110,19 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 );
               })}
             </div>
+            {!standalone && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreOpen(false);
+                  onOpenInstallApp();
+                }}
+                className="w-full mb-3 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Smartphone className="w-4 h-4" />
+                Install Family Vault App
+              </button>
+            )}
           </div>
         </div>
       )}

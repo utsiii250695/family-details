@@ -13,8 +13,10 @@ import {
   AlertTriangle,
   Settings,
   ShieldCheck,
+  Smartphone,
   X,
 } from 'lucide-react';
+import { isRunningStandalone } from '../pwaInstall';
 
 export type NavTab =
   | 'overview'
@@ -37,6 +39,7 @@ interface SidebarProps {
   mode: 'live' | 'local';
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  onOpenInstallApp: () => void;
 }
 
 const NAV_GROUPS: {
@@ -82,7 +85,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mode,
   mobileOpen,
   onCloseMobile,
+  onOpenInstallApp,
 }) => {
+  const standalone = isRunningStandalone();
   const navContent = (
     <div className="h-full flex flex-col bg-slate-900 text-slate-300 w-64 shrink-0 border-r border-slate-800">
       {/* Logo */}
@@ -153,8 +158,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ))}
       </nav>
 
-      {/* Footer Status */}
-      <div className="p-4 border-t border-slate-800 text-[11px] text-slate-400">
+      {/* Footer Status & Install App Button */}
+      <div className="p-4 border-t border-slate-800 space-y-3 text-[11px] text-slate-400">
+        {!standalone && (
+          <button
+            type="button"
+            onClick={() => {
+              onCloseMobile();
+              onOpenInstallApp();
+            }}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/30 text-indigo-300 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <Smartphone className="w-3.5 h-3.5" />
+            Install App on Device
+          </button>
+        )}
         <div className="flex items-center gap-2">
           <span
             className={`w-2 h-2 rounded-full ${

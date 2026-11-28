@@ -34,7 +34,7 @@ import {
 import { LockScreen } from './components/LockScreen';
 import { NavTab, Sidebar } from './components/Sidebar';
 import { MobileBottomNav } from './components/MobileBottomNav';
-import { InstallAppBanner } from './components/InstallAppBanner';
+import { InstallAppBanner, InstallAppModal } from './components/InstallAppBanner';
 import { RecordModal } from './components/RecordModal';
 import { AddMemberModal, MemberFormPayload, serializeMemberMeta } from './components/AddMemberModal';
 import { OverviewView } from './components/views/OverviewView';
@@ -173,6 +173,7 @@ export function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [privacyMode, setPrivacyMode] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [installModalOpen, setInstallModalOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   // Modal state
@@ -596,6 +597,7 @@ export function App() {
         mode={mode}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
+        onOpenInstallApp={() => setInstallModalOpen(true)}
       />
 
       <div className="flex-1 flex flex-col min-w-0">
@@ -708,7 +710,7 @@ export function App() {
 
         {/* Main Content */}
         <main className="flex-1 p-4 sm:p-6 pb-24 lg:pb-6 max-w-[1440px] w-full mx-auto">
-          <InstallAppBanner />
+          <InstallAppBanner onOpenInstallModal={() => setInstallModalOpen(true)} />
           {activeTab === 'overview' && (
             <OverviewView data={data} privacyMode={privacyMode} onNavigate={setActiveTab} />
           )}
@@ -869,6 +871,13 @@ export function App() {
         activeTab={activeTab}
         onSelect={setActiveTab}
         openAlertsCount={openAlertsCount}
+        onOpenInstallApp={() => setInstallModalOpen(true)}
+      />
+
+      {/* Always-accessible Install App Guide / Trigger Modal */}
+      <InstallAppModal
+        isOpen={installModalOpen}
+        onClose={() => setInstallModalOpen(false)}
       />
 
       {/* Toast Notification */}
