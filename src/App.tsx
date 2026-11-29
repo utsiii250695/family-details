@@ -35,6 +35,7 @@ import { LockScreen } from './components/LockScreen';
 import { NavTab, Sidebar } from './components/Sidebar';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { InstallAppBanner, InstallAppModal } from './components/InstallAppBanner';
+import { UnmaskPasswordModal } from './components/UnmaskPasswordModal';
 import { RecordModal } from './components/RecordModal';
 import { AddMemberModal, MemberFormPayload, serializeMemberMeta } from './components/AddMemberModal';
 import { OverviewView } from './components/views/OverviewView';
@@ -56,6 +57,7 @@ const STORAGE_API_KEY = 'family_vault_gas_url';
 const SESSION_AUTH_KEY = 'family_vault_session_v1';
 const SESSION_CACHE_KEY = 'family_vault_cache_v1';
 const SESSION_TAB_KEY = 'family_vault_active_tab';
+const PRIVACY_MODE_KEY = 'family_vault_privacy_mode';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days when "Keep me signed in" is checked
 
 interface StoredSession {
@@ -171,7 +173,10 @@ export function App() {
   });
   const [memberFilter, setMemberFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
-  const [privacyMode, setPrivacyMode] = useState(false);
+  const [privacyMode, setPrivacyMode] = useState<boolean>(
+    () => localStorage.getItem(PRIVACY_MODE_KEY) === '1'
+  );
+  const [unmaskModalOpen, setUnmaskModalOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -215,6 +220,26 @@ export function App() {
   useEffect(() => {
     sessionStorage.setItem(SESSION_TAB_KEY, activeTab);
   }, [activeTab]);
+
+  // Persist masked state so refreshing cannot bypass the unmask password requirement
+  useEffect(() => {
+    if (privacyMode) {
+      localStorage.setItem(PRIVACY_MODE_KEY, '1');
+    } else {
+      localStorage.removeItem(PRIVACY_MODE_KEY);
+    }
+  }, [privacyMode]);
+
+  // Listen for inline SensitiveValue reveal clicks when masked
+  useEffect(() => {
+    const onRequestUnmask = () => {
+      if (privacyMode) {
+        setUnmaskModalOpen(true);
+      }
+    };
+    window.addEventListener('vault-request-unmask', onRequestUnmask);
+    return () => window.removeEventListener('vault-request-unmask', onRequestUnmask);
+  }, [privacyMode]);
 
   // Keep session cache fresh whenever data changes while unlocked
   useEffect(() => {
@@ -312,11 +337,44 @@ export function App() {
 
   const handleLock = () => {
     clearStoredSession();
+    localStorage.removeItem(PRIVACY_MODE_KEY);
+    setPrivacyMode(false);
+    setUnmaskModalOpen(false);
     setUnlocked(false);
     setRestoring(false);
     setPassword('');
     setData(EMPTY_VAULT_DATA);
     setSearchQuery('');
+  };
+
+  const handleTogglePrivacy = () => {
+    if (privacyMode) {
+      // Currently masked -> require password to reveal!
+      setUnmaskModalOpen(true);
+    } else {
+      // Currently visible -> mask immediately with 1 click
+      setPrivacyMode(true);
+      showToast('success', 'Data masked. Password will be required to reveal.');
+    }
+  };
+
+  const handleVerifyUnmask = async (candidate: string): Promise<boolean> => {
+    if (password && candidate === password) {
+      setPrivacyMode(false);
+      showToast('success', 'Password verified — sensitive values revealed.');
+      return true;
+    }
+    // Also verify against Apps Script in case password was rotated on server
+    if (mode === 'live' && apiUrl) {
+      const auth = await verifyAndPing(apiUrl, candidate);
+      if (auth.ok) {
+        setPassword(candidate);
+        setPrivacyMode(false);
+        showToast('success', 'Password verified — sensitive values revealed.');
+        return true;
+      }
+    }
+    return false;
   };
 
   const handleRefresh = async () => {
@@ -643,8 +701,8 @@ export function App() {
               {/* Privacy Mask Toggle */}
               <button
                 type="button"
-                onClick={() => setPrivacyMode((p) => !p)}
-                title={privacyMode ? 'Reveal sensitive numbers & amounts' : 'Mask sensitive numbers & amounts'}
+                onClick={handleTogglePrivacy}
+                title={privacyMode ? 'Enter password to reveal sensitive data' : 'Mask sensitive numbers & amounts'}
                 className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer shrink-0 ${
                   privacyMode
                     ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
@@ -878,6 +936,13 @@ export function App() {
       <InstallAppModal
         isOpen={installModalOpen}
         onClose={() => setInstallModalOpen(false)}
+      />
+
+      {/* Re-verify Password Modal when Unmasking */}
+      <UnmaskPasswordModal
+        isOpen={unmaskModalOpen}
+        onClose={() => setUnmaskModalOpen(false)}
+        onVerify={handleVerifyUnmask}
       />
 
       {/* Toast Notification */}
