@@ -265,10 +265,10 @@ export const TABLE_SCHEMAS: Record<TableName, { title: string; singular: string;
     title: 'Identity Documents & Cards',
     singular: 'Document / Card',
     fields: [
-      { key: 'doc_type', label: 'Document Type', type: 'select', required: true, options: ['Passport', 'Driving License', 'PAN Card', 'Aadhaar Card', 'Credit Card', 'Debit Card', 'Club / Professional', 'Ration Card', 'Election Card', 'Other'] },
+      { key: 'doc_type', label: 'Document Type', type: 'select', required: true, options: ['Passport', 'Driving License', 'PAN Card', 'Aadhaar Card', 'Credit Card', 'Debit Card', 'Death Certificate', 'Succession / Probate', 'Club / Professional', 'Ration Card', 'Election Card', 'Other'] },
       { key: 'member', label: 'Family Member', type: 'text', required: true, placeholder: 'e.g., Primary Holder or Family' },
       { key: 'number', label: 'Document / Card Number', type: 'text', required: true },
-      { key: 'status', label: 'Status', type: 'select', options: ['Valid', 'Active', 'Expired', 'Renewal Pending', 'Closed'] },
+      { key: 'status', label: 'Status', type: 'select', options: ['Valid', 'Active', 'Expired', 'Renewal Pending', 'Keep for Claims', 'Surrendered / Cancelled', 'Archived', 'Closed'] },
       { key: 'issue_date', label: 'Issue Date', type: 'date' },
       { key: 'expiry_date', label: 'Expiry Date', type: 'date' },
       { key: 'extra_details', label: 'Issuing Office / Card Type / Address', type: 'text', fullWidth: true },

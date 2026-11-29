@@ -37,7 +37,12 @@ import { MobileBottomNav } from './components/MobileBottomNav';
 import { InstallAppBanner, InstallAppModal } from './components/InstallAppBanner';
 import { UnmaskPasswordModal } from './components/UnmaskPasswordModal';
 import { RecordModal } from './components/RecordModal';
-import { AddMemberModal, MemberFormPayload, serializeMemberMeta } from './components/AddMemberModal';
+import {
+  AddMemberModal,
+  MemberFormPayload,
+  parseMemberMeta,
+  serializeMemberMeta,
+} from './components/AddMemberModal';
 import { OverviewView } from './components/views/OverviewView';
 import { MembersView } from './components/views/MembersView';
 import { InsuranceView } from './components/views/InsuranceView';
@@ -496,7 +501,12 @@ export function App() {
       category: 'Family Member',
       name: payload.fullName,
       office_address: payload.shortName,
-      residence_address: serializeMemberMeta(payload.relationship, payload.dob),
+      residence_address: serializeMemberMeta(
+        payload.relationship,
+        payload.dob,
+        payload.lifeStatus,
+        payload.dateOfPassing
+      ),
       phone: payload.phone,
       email: payload.email,
       notes: payload.notes,
@@ -547,7 +557,7 @@ export function App() {
         doc_type: 'Passport',
         member: payload.shortName,
         number: payload.passportNo,
-        issue_date: '',
+        issue_date: payload.passportIssue || '',
         expiry_date: payload.passportExpiry || '',
         extra_details: '',
         status: 'Valid',
@@ -587,6 +597,19 @@ export function App() {
     () => data.Alerts.filter((a) => a.status !== 'Resolved').length,
     [data.Alerts]
   );
+
+  // Set of lowercase short names of members marked Deceased
+  const deceasedMembers = useMemo(() => {
+    const set = new Set<string>();
+    data.Contacts.filter((c) => c.category === 'Family Member').forEach((c) => {
+      const meta = parseMemberMeta(c.residence_address);
+      if (meta.lifeStatus === 'Deceased') {
+        const short = (c.office_address || c.name.split(/\s+/)[0] || '').trim().toLowerCase();
+        if (short) set.add(short);
+      }
+    });
+    return set;
+  }, [data.Contacts]);
 
   // Dynamically derive family member filter pills from explicit Member profiles + Documents + Medical
   const dynamicMembers = useMemo(() => {
@@ -843,6 +866,7 @@ export function App() {
           {activeTab === 'documents' && (
             <DocumentsView
               documents={data.Documents}
+              deceasedMembers={deceasedMembers}
               memberFilter={memberFilter}
               searchQuery={searchQuery}
               privacyMode={privacyMode}

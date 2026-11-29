@@ -1,12 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { X, UserPlus, Save, Loader2, Trash2, FileBadge2, Heart } from 'lucide-react';
+import { X, UserPlus, Save, Loader2, Trash2, FileBadge2, Heart, ShieldAlert } from 'lucide-react';
 import { ContactRecord, MedicalRecord } from '../types/vault';
+
+export type MemberLifeStatus = 'Living' | 'Deceased';
 
 export interface MemberFormPayload {
   shortName: string;
   fullName: string;
   relationship: string;
   dob: string;
+  lifeStatus: MemberLifeStatus;
+  dateOfPassing: string;
   bloodGroup: string;
   phone: string;
   email: string;
@@ -15,6 +19,7 @@ export interface MemberFormPayload {
   pan?: string;
   aadhaar?: string;
   passportNo?: string;
+  passportIssue?: string;
   passportExpiry?: string;
   dlNo?: string;
   dlExpiry?: string;
@@ -52,28 +57,55 @@ const RELATIONSHIPS = [
 
 const BLOOD_GROUPS = ['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
-export function parseMemberMeta(residenceField?: string): { relationship: string; dob: string } {
+export interface ParsedMemberMeta {
+  relationship: string;
+  dob: string;
+  lifeStatus: MemberLifeStatus;
+  dateOfPassing: string;
+}
+
+export function parseMemberMeta(residenceField?: string): ParsedMemberMeta {
   const raw = String(residenceField || '').trim();
-  if (!raw) return { relationship: '', dob: '' };
+  if (!raw) {
+    return { relationship: '', dob: '', lifeStatus: 'Living', dateOfPassing: '' };
+  }
   const parts = raw.split('|').map((s) => s.trim());
   let relationship = '';
   let dob = '';
+  let lifeStatus: MemberLifeStatus = 'Living';
+  let dateOfPassing = '';
+
   parts.forEach((p) => {
-    if (p.toLowerCase().startsWith('dob:')) {
+    const low = p.toLowerCase();
+    if (low.startsWith('dob:')) {
       dob = p.slice(4).trim();
-    } else if (p.toLowerCase().startsWith('rel:')) {
+    } else if (low.startsWith('rel:')) {
       relationship = p.slice(4).trim();
+    } else if (low.startsWith('status:')) {
+      const val = p.slice(7).trim().toLowerCase();
+      lifeStatus = val === 'deceased' ? 'Deceased' : 'Living';
+    } else if (low.startsWith('dod:')) {
+      dateOfPassing = p.slice(4).trim();
     } else if (!relationship) {
       relationship = p;
     }
   });
-  return { relationship, dob };
+  return { relationship, dob, lifeStatus, dateOfPassing };
 }
 
-export function serializeMemberMeta(relationship: string, dob: string): string {
+export function serializeMemberMeta(
+  relationship: string,
+  dob: string,
+  lifeStatus: MemberLifeStatus = 'Living',
+  dateOfPassing = ''
+): string {
   const parts: string[] = [];
   if (relationship.trim()) parts.push(`Rel: ${relationship.trim()}`);
   if (dob.trim()) parts.push(`DOB: ${dob.trim()}`);
+  if (lifeStatus === 'Deceased') {
+    parts.push('Status: Deceased');
+    if (dateOfPassing.trim()) parts.push(`DOD: ${dateOfPassing.trim()}`);
+  }
   return parts.join(' | ');
 }
 
@@ -92,6 +124,8 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   const [fullName, setFullName] = useState('');
   const [relationship, setRelationship] = useState('');
   const [dob, setDob] = useState('');
+  const [lifeStatus, setLifeStatus] = useState<MemberLifeStatus>('Living');
+  const [dateOfPassing, setDateOfPassing] = useState('');
   const [bloodGroup, setBloodGroup] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -101,6 +135,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   const [pan, setPan] = useState('');
   const [aadhaar, setAadhaar] = useState('');
   const [passportNo, setPassportNo] = useState('');
+  const [passportIssue, setPassportIssue] = useState('');
   const [passportExpiry, setPassportExpiry] = useState('');
   const [dlNo, setDlNo] = useState('');
   const [dlExpiry, setDlExpiry] = useState('');
@@ -118,6 +153,8 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
       setFullName(existingContact.name || '');
       setRelationship(meta.relationship);
       setDob(meta.dob);
+      setLifeStatus(meta.lifeStatus);
+      setDateOfPassing(meta.dateOfPassing);
       setPhone(existingContact.phone || '');
       setEmail(existingContact.email || '');
       setNotes(existingContact.notes || '');
@@ -126,6 +163,8 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
       setFullName(prefillShortName);
       setRelationship('');
       setDob('');
+      setLifeStatus('Living');
+      setDateOfPassing('');
       setPhone('');
       setEmail('');
       setNotes('');
@@ -134,6 +173,8 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
       setFullName('');
       setRelationship('');
       setDob('');
+      setLifeStatus('Living');
+      setDateOfPassing('');
       setPhone('');
       setEmail('');
       setNotes('');
@@ -142,6 +183,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
     setPan('');
     setAadhaar('');
     setPassportNo('');
+    setPassportIssue('');
     setPassportExpiry('');
     setDlNo('');
     setDlExpiry('');
@@ -177,6 +219,8 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
           fullName: cleanFull,
           relationship,
           dob,
+          lifeStatus,
+          dateOfPassing: lifeStatus === 'Deceased' ? dateOfPassing : '',
           bloodGroup,
           phone: phone.trim(),
           email: email.trim(),
@@ -184,6 +228,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
           pan: pan.trim().toUpperCase(),
           aadhaar: aadhaar.trim(),
           passportNo: passportNo.trim().toUpperCase(),
+          passportIssue,
           passportExpiry,
           dlNo: dlNo.trim().toUpperCase(),
           dlExpiry,
@@ -307,24 +352,65 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
               />
             </div>
 
+            {/* Member Status (Living / Deceased) */}
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1 flex items-center gap-1">
-                <Heart className="w-3.5 h-3.5 text-rose-500" />
-                Blood Group
-              </label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Member Status</label>
               <select
-                value={bloodGroup}
-                onChange={(e) => setBloodGroup(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                value={lifeStatus}
+                onChange={(e) => setLifeStatus(e.target.value as MemberLifeStatus)}
+                className={`w-full px-3 py-2 text-sm border rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                  lifeStatus === 'Deceased'
+                    ? 'bg-slate-800 text-white border-slate-700 font-semibold'
+                    : 'bg-slate-50 border-slate-300'
+                }`}
               >
-                <option value="">Unknown / Select…</option>
-                {BLOOD_GROUPS.filter(Boolean).map((bg) => (
-                  <option key={bg} value={bg}>
-                    {bg}
-                  </option>
-                ))}
+                <option value="Living">Living</option>
+                <option value="Deceased">Deceased</option>
               </select>
             </div>
+
+            {lifeStatus === 'Deceased' ? (
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Date of Passing (Optional)
+                </label>
+                <input
+                  type="date"
+                  value={dateOfPassing}
+                  onChange={(e) => setDateOfPassing(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1 flex items-center gap-1">
+                  <Heart className="w-3.5 h-3.5 text-rose-500" />
+                  Blood Group
+                </label>
+                <select
+                  value={bloodGroup}
+                  onChange={(e) => setBloodGroup(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="">Unknown / Select…</option>
+                  {BLOOD_GROUPS.filter(Boolean).map((bg) => (
+                    <option key={bg} value={bg}>
+                      {bg}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {lifeStatus === 'Deceased' && (
+              <div className="sm:col-span-2 p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs text-amber-900">
+                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                <div>
+                  <strong>Automatic Document &amp; Estate Relevance Activated:</strong> Once saved as{' '}
+                  <strong>Deceased</strong>, the system will automatically identify relevant IDs to retain for claims &amp; final tax filing (PAN, Aadhaar, Death Certificate), life insurance claims, bank/PPF/demat transmission, Will executors, nominee updates needed on other members&apos; records, and cards/IDs to cancel — while suppressing irrelevant renewal alerts.
+                </div>
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Mobile Number</label>
@@ -337,7 +423,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
               />
             </div>
 
-            <div className="sm:col-span-2">
+            <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Email Address</label>
               <input
                 type="email"
@@ -399,7 +485,16 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Passport Expiry</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Passport Issue Date</label>
+                  <input
+                    type="date"
+                    value={passportIssue}
+                    onChange={(e) => setPassportIssue(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Passport Valid Till</label>
                   <input
                     type="date"
                     value={passportExpiry}

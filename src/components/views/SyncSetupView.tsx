@@ -38,11 +38,12 @@ export const SyncSetupView: React.FC<SyncSetupViewProps> = ({
 }) => {
   const [refreshing, setRefreshing] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [replaceMode, setReplaceMode] = useState(true);
+  const [replaceMode, setReplaceMode] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errMsg, setErrMsg] = useState('');
   const [copiedBookmark, setCopiedBookmark] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const appendFileRef = useRef<HTMLInputElement>(null);
 
   const tables = Object.keys(TABLE_SCHEMAS) as TableName[];
   const totalRecords = tables.reduce((s, t) => s + (data[t]?.length || 0), 0);
@@ -60,30 +61,47 @@ export const SyncSetupView: React.FC<SyncSetupViewProps> = ({
     }
   };
 
-  const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const processJsonUpload = (file: File, forceAppend: boolean) => {
     setErrMsg('');
     setStatusMsg('');
     const reader = new FileReader();
     reader.onload = async () => {
       try {
-        const parsed = normalizeVaultData(JSON.parse(String(reader.result)));
+        const rawObj = JSON.parse(String(reader.result)) as Record<string, unknown>;
+        const presentTabs = tables.filter((t) => Array.isArray(rawObj[t]));
+        // Safety guard: if file only contains a subset of tabs (incremental bulk update),
+        // ALWAYS append so existing data in other tabs can never be accidentally wiped!
+        const isPartialUpdate = presentTabs.length < tables.length;
+        const shouldReplace = !forceAppend && !isPartialUpdate && replaceMode;
+
+        const parsed = normalizeVaultData(rawObj as Partial<VaultData>);
+        const incomingCount = tables.reduce((s, t) => s + (parsed[t]?.length || 0), 0);
         setImporting(true);
-        await onBulkImport(parsed, replaceMode);
+        await onBulkImport(parsed, shouldReplace);
         setStatusMsg(
-          mode === 'live'
-            ? `Successfully imported ${file.name} into all 13 Google Sheet tabs!`
-            : `Loaded ${file.name} into local session!`
+          shouldReplace
+            ? `Replaced all 13 tabs with ${incomingCount} records from ${file.name}!`
+            : `Safely appended ${incomingCount} new records from ${file.name} into your Google Sheet!`
         );
       } catch (err) {
         setErrMsg(err instanceof Error ? err.message : 'Failed to parse or import JSON file.');
       } finally {
         setImporting(false);
         if (fileRef.current) fileRef.current.value = '';
+        if (appendFileRef.current) appendFileRef.current.value = '';
       }
     };
     reader.readAsText(file);
+  };
+
+  const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) processJsonUpload(file, false);
+  };
+
+  const handleAppendImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) processJsonUpload(file, true);
   };
 
   const handleExportJSON = () => {
@@ -207,19 +225,17 @@ export const SyncSetupView: React.FC<SyncSetupViewProps> = ({
       {/* Import & Backup Actions */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-3">
-          <h4 className="text-sm font-bold text-slate-900">One-Click Populate Google Sheet (Seed JSON Import)</h4>
+          <h4 className="text-sm font-bold text-slate-900">Import Bulk Updates or Full Seed JSON</h4>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Upload your local <code className="px-1.5 py-0.5 rounded bg-slate-100 font-mono">family-vault-seed.json</code> file to automatically create all 13 formatted tabs and populate every reconciled record directly inside your private Google Sheet.
+            Use <strong>Safe Append Update</strong> to add new records (e.g. a new member or batch update) without touching existing rows. Partial JSON files always append safely.
           </p>
-          <label className="flex items-center gap-2 text-xs text-slate-700 pt-1">
-            <input
-              type="checkbox"
-              checked={replaceMode}
-              onChange={(e) => setReplaceMode(e.target.checked)}
-              className="rounded border-slate-300 text-indigo-600"
-            />
-            Replace existing rows in each sheet tab (recommended for initial seed)
-          </label>
+          <input
+            ref={appendFileRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={handleAppendImport}
+            className="hidden"
+          />
           <input
             ref={fileRef}
             type="file"
@@ -227,15 +243,34 @@ export const SyncSetupView: React.FC<SyncSetupViewProps> = ({
             onChange={handleFileImport}
             className="hidden"
           />
-          <button
-            type="button"
-            disabled={importing}
-            onClick={() => fileRef.current?.click()}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
-          >
-            {importing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-            {importing ? 'Writing All 13 Tabs to Google Sheet…' : 'Upload & Seed JSON to Sheet'}
-          </button>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button
+              type="button"
+              disabled={importing}
+              onClick={() => appendFileRef.current?.click()}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
+            >
+              {importing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+              {importing ? 'Syncing to Google Sheet…' : 'Safe Append Update (.json)'}
+            </button>
+            <button
+              type="button"
+              disabled={importing}
+              onClick={() => fileRef.current?.click()}
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:border-indigo-400 text-slate-700 text-xs font-semibold cursor-pointer"
+            >
+              Full Seed / Restore
+            </button>
+          </div>
+          <label className="flex items-center gap-2 text-[11px] text-slate-500 pt-1">
+            <input
+              type="checkbox"
+              checked={replaceMode}
+              onChange={(e) => setReplaceMode(e.target.checked)}
+              className="rounded border-slate-300 text-indigo-600"
+            />
+            Replace existing rows on Full Seed (ignored automatically for partial update files)
+          </label>
         </div>
 
         <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-3">

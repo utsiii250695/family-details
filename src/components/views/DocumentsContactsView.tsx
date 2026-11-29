@@ -9,9 +9,11 @@ import {
 } from '../../types/vault';
 import { formatDate, getExpiryInfo, matchesMemberFilter } from '../../utils/formatters';
 import { SensitiveValue } from '../SensitiveValue';
+import { classifyDeceasedDocument } from '../DeceasedDossierModal';
 
 interface DocumentsViewProps {
   documents: DocumentRecord[];
+  deceasedMembers: Set<string>;
   memberFilter: string;
   searchQuery: string;
   privacyMode: boolean;
@@ -25,6 +27,8 @@ const DOC_TYPES = [
   'Driving License',
   'PAN Card',
   'Aadhaar Card',
+  'Death Certificate',
+  'Succession / Probate',
   'Credit Card',
   'Debit Card',
   'Election Card',
@@ -34,6 +38,7 @@ const DOC_TYPES = [
 
 export const DocumentsView: React.FC<DocumentsViewProps> = ({
   documents,
+  deceasedMembers,
   memberFilter,
   searchQuery,
   privacyMode,
@@ -104,13 +109,22 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filtered.map((d) => {
+                const isDeceasedDoc = deceasedMembers.has(String(d.member || '').trim().toLowerCase());
+                const deceasedInfo = isDeceasedDoc ? classifyDeceasedDocument(d.doc_type) : null;
                 const exp = getExpiryInfo(d.expiry_date);
                 const isCardOrSensitive =
                   d.doc_type.includes('Card') || d.doc_type === 'Passport' || d.doc_type === 'Driving License';
                 return (
-                  <tr key={d._id} className="hover:bg-indigo-50/30">
+                  <tr key={d._id} className={`hover:bg-indigo-50/30 ${isDeceasedDoc ? 'bg-slate-50/60' : ''}`}>
                     <td className="py-3 px-4 font-semibold text-slate-800 whitespace-nowrap">{d.doc_type}</td>
-                    <td className="py-3 px-4 font-medium text-indigo-700">{d.member}</td>
+                    <td className="py-3 px-4 font-medium text-indigo-700 whitespace-nowrap">
+                      <span>{d.member}</span>
+                      {isDeceasedDoc && (
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-800 text-slate-100 text-[9px] font-bold uppercase">
+                          Deceased
+                        </span>
+                      )}
+                    </td>
                     <td className="py-3 px-4">
                       <SensitiveValue value={d.number} privacyMode={privacyMode && isCardOrSensitive} />
                     </td>
@@ -118,7 +132,20 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                       {d.expiry_date ? formatDate(d.expiry_date) : '—'}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
-                      {exp.state === 'expired' ? (
+                      {deceasedInfo ? (
+                        <span
+                          title={deceasedInfo.reason}
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            deceasedInfo.tier === 'essential'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : deceasedInfo.tier === 'cancel'
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {deceasedInfo.badge}
+                        </span>
+                      ) : exp.state === 'expired' ? (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">
                           {exp.label}
                         </span>
@@ -134,6 +161,9 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                     </td>
                     <td className="py-3 px-4 text-slate-500 max-w-[260px]">
                       <div>{d.extra_details}</div>
+                      {deceasedInfo && (
+                        <div className="text-[11px] text-slate-600 mt-0.5">{deceasedInfo.reason}</div>
+                      )}
                       {d.notes && <div className="text-[11px] text-slate-400">{d.notes}</div>}
                     </td>
                     <td className="py-3 px-3 text-right">

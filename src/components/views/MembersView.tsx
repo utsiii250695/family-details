@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   UserPlus,
   Pencil,
@@ -13,6 +13,7 @@ import {
   ArrowRight,
   AlertTriangle,
   Plus,
+  FileCheck2,
 } from 'lucide-react';
 import { ContactRecord, MedicalRecord, TableName, VaultData } from '../../types/vault';
 import {
@@ -23,7 +24,8 @@ import {
   matchesPrimaryPerson,
   toNum,
 } from '../../utils/formatters';
-import { parseMemberMeta } from '../AddMemberModal';
+import { MemberLifeStatus, parseMemberMeta } from '../AddMemberModal';
+import { DeceasedDossierModal } from '../DeceasedDossierModal';
 import { NavTab } from '../Sidebar';
 
 interface MembersViewProps {
@@ -41,6 +43,8 @@ interface MemberSummary {
   fullName: string;
   relationship: string;
   dob: string;
+  lifeStatus: MemberLifeStatus;
+  dateOfPassing: string;
   phone: string;
   email: string;
   notes: string;
@@ -53,6 +57,8 @@ interface MemberSummary {
   expiredDocsCount: number;
   medicinesCount: number;
   hasWill: boolean;
+  hasDeathCert: boolean;
+  nomineeRefsCount: number;
 }
 
 const AVATAR_GRADIENTS = [
@@ -64,14 +70,18 @@ const AVATAR_GRADIENTS = [
   'from-slate-600 to-slate-800',
 ];
 
-function computeAge(dobStr: string): string {
+function computeAge(dobStr: string, refDateStr?: string): string {
   if (!dobStr || !/^\d{4}-\d{2}-\d{2}$/.test(dobStr)) return '';
   const [y, m, d] = dobStr.split('-').map(Number);
   const birth = new Date(y, m - 1, d);
-  const today = new Date();
-  let age = today.getFullYear() - birth.getFullYear();
-  const mDiff = today.getMonth() - birth.getMonth();
-  if (mDiff < 0 || (mDiff === 0 && today.getDate() < birth.getDate())) age--;
+  let ref = new Date();
+  if (refDateStr && /^\d{4}-\d{2}-\d{2}$/.test(refDateStr)) {
+    const [ry, rm, rd] = refDateStr.split('-').map(Number);
+    ref = new Date(ry, rm - 1, rd);
+  }
+  let age = ref.getFullYear() - birth.getFullYear();
+  const mDiff = ref.getMonth() - birth.getMonth();
+  if (mDiff < 0 || (mDiff === 0 && ref.getDate() < birth.getDate())) age--;
   return age >= 0 ? `${age} yrs` : '';
 }
 
@@ -84,6 +94,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
   onQuickAddRecord,
   onInspectMember,
 }) => {
+  const [dossierMember, setDossierMember] = useState<MemberSummary | null>(null);
   const q = searchQuery.trim().toLowerCase();
 
   const members = useMemo<MemberSummary[]>(() => {
@@ -134,9 +145,11 @@ export const MembersView: React.FC<MembersViewProps> = ({
         ).length;
 
         const memberDocs = data.Documents.filter((d) => matchesPrimaryPerson(d.member, shortName));
-        const expiredDocsCount = memberDocs.filter(
-          (d) => getExpiryInfo(d.expiry_date).state === 'expired'
-        ).length;
+        const hasDeathCert = memberDocs.some((d) => d.doc_type.toLowerCase().includes('death certificate'));
+        const expiredDocsCount =
+          meta.lifeStatus === 'Deceased'
+            ? 0
+            : memberDocs.filter((d) => getExpiryInfo(d.expiry_date).state === 'expired').length;
 
         const medicinesCount = data.Medical.filter(
           (m) => m.record_type === 'Medicine' && matchesPrimaryPerson(m.member, shortName)
@@ -144,8 +157,18 @@ export const MembersView: React.FC<MembersViewProps> = ({
 
         const hasWill = data.Wills.some((w) => matchesPrimaryPerson(w.testator, shortName));
 
+        const nomineeRefsCount =
+          data.Life_Insurance.filter(
+            (p) =>
+              p.status !== 'Matured' &&
+              !matchesPrimaryPerson(p.holder, shortName) &&
+              matchesMemberFilter([p.nominee], shortName)
+          ).length +
+          data.Bank_Accounts.filter(
+            (b) => !matchesMemberFilter([b.holders], shortName) && matchesMemberFilter([b.nominee], shortName)
+          ).length;
+
         // Infer full name from Wills or Life Insurance using FIRST-name match only
-        // (avoids matching patronymic middle names like father's/husband's name)
         let inferredFullName = contact?.name || shortName;
         if (!contact) {
           const matchingWill = data.Wills.find((w) => matchesPrimaryPerson(w.testator, shortName));
@@ -163,6 +186,8 @@ export const MembersView: React.FC<MembersViewProps> = ({
           fullName: inferredFullName,
           relationship: meta.relationship,
           dob: meta.dob,
+          lifeStatus: meta.lifeStatus,
+          dateOfPassing: meta.dateOfPassing,
           phone: contact?.phone || '',
           email: contact?.email || '',
           notes: contact?.notes || '',
@@ -175,15 +200,20 @@ export const MembersView: React.FC<MembersViewProps> = ({
           expiredDocsCount,
           medicinesCount,
           hasWill,
+          hasDeathCert,
+          nomineeRefsCount,
         };
       })
       .filter((m) => {
         if (!q) return true;
-        return `${m.fullName} ${m.shortName} ${m.relationship} ${m.phone} ${m.email} ${m.notes}`
+        return `${m.fullName} ${m.shortName} ${m.relationship} ${m.lifeStatus} ${m.phone} ${m.email} ${m.notes}`
           .toLowerCase()
           .includes(q);
       })
-      .sort((a, b) => a.shortName.localeCompare(b.shortName));
+      .sort((a, b) => {
+        if (a.lifeStatus !== b.lifeStatus) return a.lifeStatus === 'Living' ? -1 : 1;
+        return a.shortName.localeCompare(b.shortName);
+      });
   }, [data, q]);
 
   return (
@@ -195,7 +225,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
             Family Members Directory ({members.length})
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Add new family members, edit contact/DOB/blood group details, or quick-add their IDs, policies &amp; accounts.
+            Add new family members, edit contact/DOB/status (Living or Deceased), and view auto-identified estate documents.
           </p>
         </div>
         <button
@@ -210,24 +240,31 @@ export const MembersView: React.FC<MembersViewProps> = ({
       {/* Member Cards Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {members.map((m, idx) => {
+          const isDeceased = m.lifeStatus === 'Deceased';
           const initials = m.fullName
             .split(/\s+/)
             .slice(0, 2)
             .map((w) => w[0]?.toUpperCase() || '')
             .join('');
-          const age = computeAge(m.dob);
+          const age = computeAge(m.dob, isDeceased ? m.dateOfPassing : undefined);
 
           return (
             <div
               key={m.shortName}
-              className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden flex flex-col"
+              className={`rounded-2xl border shadow-xs overflow-hidden flex flex-col ${
+                isDeceased
+                  ? 'bg-slate-50/70 border-slate-300'
+                  : 'bg-white border-slate-200/80'
+              }`}
             >
               {/* Card Header */}
               <div className="p-5 flex items-start justify-between gap-3 border-b border-slate-100">
                 <div className="flex items-start gap-3.5 min-w-0">
                   <div
                     className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${
-                      AVATAR_GRADIENTS[idx % AVATAR_GRADIENTS.length]
+                      isDeceased
+                        ? 'from-slate-600 to-slate-800'
+                        : AVATAR_GRADIENTS[idx % AVATAR_GRADIENTS.length]
                     } text-white font-bold text-base flex items-center justify-center shrink-0 shadow-xs`}
                   >
                     {initials || m.shortName[0]?.toUpperCase()}
@@ -235,7 +272,12 @@ export const MembersView: React.FC<MembersViewProps> = ({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h4 className="text-base font-bold text-slate-900 truncate">{m.fullName}</h4>
-                      {m.bloodRecord?.dosage_or_id && (
+                      {isDeceased && (
+                        <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-100 text-[10px] font-bold uppercase tracking-wider">
+                          Deceased
+                        </span>
+                      )}
+                      {!isDeceased && m.bloodRecord?.dosage_or_id && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold font-mono">
                           <Droplets className="w-3 h-3" />
                           {m.bloodRecord.dosage_or_id}
@@ -248,12 +290,17 @@ export const MembersView: React.FC<MembersViewProps> = ({
                           {m.relationship}
                         </span>
                       ) : (
-                        <span className="text-[11px] text-slate-400 italic">Click Edit to add relation &amp; DOB</span>
+                        <span className="text-[11px] text-slate-400 italic">Click Edit to add relation, DOB or status</span>
                       )}
                       {m.dob && (
                         <span className="inline-flex items-center gap-1 text-[11px]">
                           <Calendar className="w-3 h-3" />
                           {formatDate(m.dob)} {age && `(${age})`}
+                        </span>
+                      )}
+                      {isDeceased && m.dateOfPassing && (
+                        <span className="text-[11px] font-medium text-slate-600">
+                          · Passed {formatDate(m.dateOfPassing)}
                         </span>
                       )}
                     </div>
@@ -268,6 +315,31 @@ export const MembersView: React.FC<MembersViewProps> = ({
                   {m.contactRecord ? 'Edit' : 'Add Details'}
                 </button>
               </div>
+
+              {/* Deceased Relevant Documents & Estate Action Callout */}
+              {isDeceased && (
+                <div className="px-5 py-3.5 bg-amber-50/90 border-b border-amber-200 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                      <FileCheck2 className="w-4 h-4 text-amber-700 shrink-0" />
+                      Relevant Documents &amp; Estate Settlement Plan Ready
+                    </div>
+                    <p className="text-[11px] text-amber-800">
+                      {!m.hasDeathCert ? 'Death Certificate pending · ' : 'Death Cert recorded · '}
+                      {m.activePoliciesCount} policies · {m.bankAccountsCount} accounts
+                      {m.nomineeRefsCount > 0 ? ` · ${m.nomineeRefsCount} nominee updates` : ''}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDossierMember(m)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs cursor-pointer shrink-0"
+                  >
+                    View Relevant Docs
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
 
               {/* Contact info strip (if available) */}
               {(m.phone || m.email || m.notes) && (
@@ -292,10 +364,10 @@ export const MembersView: React.FC<MembersViewProps> = ({
               <div className="p-5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <button
                   onClick={() => onInspectMember(m.shortName, 'insurance')}
-                  className="p-3 rounded-xl bg-slate-50 hover:bg-indigo-50/60 border border-slate-200/70 text-left transition-colors cursor-pointer"
+                  className="p-3 rounded-xl bg-white hover:bg-indigo-50/60 border border-slate-200/70 text-left transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-1.5 text-slate-500 text-[11px]">
-                    <Shield className="w-3.5 h-3.5 text-indigo-600" /> Life Cover
+                    <Shield className="w-3.5 h-3.5 text-indigo-600" /> {isDeceased ? 'Claims' : 'Life Cover'}
                   </div>
                   <div className="font-bold text-slate-900 mt-1">
                     {privacyMode ? '₹ ••••' : formatINR(m.lifeCover, true)}
@@ -305,44 +377,54 @@ export const MembersView: React.FC<MembersViewProps> = ({
 
                 <button
                   onClick={() => onInspectMember(m.shortName, 'banking')}
-                  className="p-3 rounded-xl bg-slate-50 hover:bg-indigo-50/60 border border-slate-200/70 text-left transition-colors cursor-pointer"
+                  className="p-3 rounded-xl bg-white hover:bg-indigo-50/60 border border-slate-200/70 text-left transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-1.5 text-slate-500 text-[11px]">
                     <Landmark className="w-3.5 h-3.5 text-sky-600" /> Accounts
                   </div>
                   <div className="font-bold text-slate-900 mt-1">{m.bankAccountsCount}</div>
-                  <div className="text-[10px] text-slate-500">Bank / PPF / Demat</div>
+                  <div className="text-[10px] text-slate-500">
+                    {isDeceased ? 'Transmit / Close' : 'Bank / PPF / Demat'}
+                  </div>
                 </button>
 
                 <button
-                  onClick={() => onInspectMember(m.shortName, 'documents')}
-                  className="p-3 rounded-xl bg-slate-50 hover:bg-indigo-50/60 border border-slate-200/70 text-left transition-colors cursor-pointer"
+                  onClick={() => (isDeceased ? setDossierMember(m) : onInspectMember(m.shortName, 'documents'))}
+                  className="p-3 rounded-xl bg-white hover:bg-indigo-50/60 border border-slate-200/70 text-left transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-1.5 text-slate-500 text-[11px]">
-                    <FileBadge2 className="w-3.5 h-3.5 text-violet-600" /> IDs &amp; Cards
+                    <FileBadge2 className="w-3.5 h-3.5 text-violet-600" /> IDs &amp; Docs
                   </div>
                   <div className="font-bold text-slate-900 mt-1 flex items-center gap-1.5">
                     {m.documentsCount}
-                    {m.expiredDocsCount > 0 && (
+                    {!isDeceased && m.expiredDocsCount > 0 && (
                       <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[9px] font-bold">
                         <AlertTriangle className="w-2.5 h-2.5" /> {m.expiredDocsCount}
                       </span>
                     )}
                   </div>
                   <div className="text-[10px] text-slate-500">
-                    {m.expiredDocsCount > 0 ? `${m.expiredDocsCount} expired` : 'All valid'}
+                    {isDeceased
+                      ? 'Auto-classified'
+                      : m.expiredDocsCount > 0
+                      ? `${m.expiredDocsCount} expired`
+                      : 'All valid'}
                   </div>
                 </button>
 
                 <button
-                  onClick={() => onInspectMember(m.shortName, 'health')}
-                  className="p-3 rounded-xl bg-slate-50 hover:bg-indigo-50/60 border border-slate-200/70 text-left transition-colors cursor-pointer"
+                  onClick={() => onInspectMember(m.shortName, isDeceased ? 'wills' : 'health')}
+                  className="p-3 rounded-xl bg-white hover:bg-indigo-50/60 border border-slate-200/70 text-left transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-1.5 text-slate-500 text-[11px]">
-                    <Pill className="w-3.5 h-3.5 text-emerald-600" /> Health
+                    <Pill className="w-3.5 h-3.5 text-emerald-600" /> {isDeceased ? 'Will / Estate' : 'Health'}
                   </div>
-                  <div className="font-bold text-slate-900 mt-1">{m.medicinesCount} meds</div>
-                  <div className="text-[10px] text-slate-500">{m.hasWill ? 'Will on file' : 'No Will yet'}</div>
+                  <div className="font-bold text-slate-900 mt-1">
+                    {isDeceased ? (m.hasWill ? 'On File' : 'None') : `${m.medicinesCount} meds`}
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    {isDeceased ? 'View executors' : m.hasWill ? 'Will on file' : 'No Will yet'}
+                  </div>
                 </button>
               </div>
 
@@ -350,49 +432,95 @@ export const MembersView: React.FC<MembersViewProps> = ({
               <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 mt-auto">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[11px] font-semibold text-slate-400 mr-1">Quick add:</span>
-                  <button
-                    onClick={() => onQuickAddRecord('Documents', { member: m.shortName, status: 'Valid' })}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 text-[11px] font-semibold text-slate-700 cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3 text-indigo-600" /> ID / Card
-                  </button>
-                  <button
-                    onClick={() => onQuickAddRecord('Life_Insurance', { holder: m.fullName, status: 'Active' })}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 text-[11px] font-semibold text-slate-700 cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3 text-indigo-600" /> Policy
-                  </button>
-                  <button
-                    onClick={() => onQuickAddRecord('Bank_Accounts', { holders: m.shortName, category: 'Savings' })}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 text-[11px] font-semibold text-slate-700 cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3 text-indigo-600" /> Account
-                  </button>
-                  <button
-                    onClick={() =>
-                      onQuickAddRecord('Medical', {
-                        member: m.shortName,
-                        record_type: 'Medicine',
-                        status: 'Active',
-                      })
-                    }
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 text-[11px] font-semibold text-slate-700 cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3 text-emerald-600" /> Medicine
-                  </button>
+                  {isDeceased ? (
+                    <>
+                      <button
+                        onClick={() =>
+                          onQuickAddRecord('Documents', {
+                            doc_type: 'Death Certificate',
+                            member: m.shortName,
+                            issue_date: m.dateOfPassing || '',
+                            status: 'Keep for Claims',
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:border-indigo-400 text-[11px] font-semibold text-slate-800 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3 text-indigo-600" /> Death Certificate
+                      </button>
+                      <button
+                        onClick={() =>
+                          onQuickAddRecord('Documents', {
+                            doc_type: 'Succession / Probate',
+                            member: m.shortName,
+                            status: 'Keep for Claims',
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3 text-indigo-600" /> Succession Doc
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        onClick={() => onQuickAddRecord('Documents', { member: m.shortName, status: 'Valid' })}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3 text-indigo-600" /> ID / Card
+                      </button>
+                      <button
+                        onClick={() => onQuickAddRecord('Life_Insurance', { holder: m.fullName, status: 'Active' })}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3 text-indigo-600" /> Policy
+                      </button>
+                      <button
+                        onClick={() => onQuickAddRecord('Bank_Accounts', { holders: m.shortName, category: 'Savings' })}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3 text-indigo-600" /> Account
+                      </button>
+                      <button
+                        onClick={() =>
+                          onQuickAddRecord('Medical', {
+                            member: m.shortName,
+                            record_type: 'Medicine',
+                            status: 'Active',
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3 text-emerald-600" /> Medicine
+                      </button>
+                    </>
+                  )}
                 </div>
 
                 <button
-                  onClick={() => onInspectMember(m.shortName, 'documents')}
+                  onClick={() => (isDeceased ? setDossierMember(m) : onInspectMember(m.shortName, 'documents'))}
                   className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer"
                 >
-                  View Records <ArrowRight className="w-3.5 h-3.5" />
+                  {isDeceased ? 'Open Dossier' : 'View Records'} <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
           );
         })}
       </div>
+
+      {/* Deceased Member Relevant Documents & Settlement Dossier Modal */}
+      {dossierMember && (
+        <DeceasedDossierModal
+          isOpen={Boolean(dossierMember)}
+          shortName={dossierMember.shortName}
+          fullName={dossierMember.fullName}
+          dateOfPassing={dossierMember.dateOfPassing}
+          data={data}
+          privacyMode={privacyMode}
+          onClose={() => setDossierMember(null)}
+          onQuickAdd={onQuickAddRecord}
+        />
+      )}
     </div>
   );
 };
