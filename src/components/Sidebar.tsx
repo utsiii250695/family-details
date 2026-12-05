@@ -14,6 +14,7 @@ import {
   Settings,
   ShieldCheck,
   Smartphone,
+  FileScan,
   X,
 } from 'lucide-react';
 import { isRunningStandalone } from '../pwaInstall';
@@ -40,6 +41,7 @@ interface SidebarProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
   onOpenInstallApp: () => void;
+  onOpenScanner: () => void;
 }
 
 const NAV_GROUPS: {
@@ -86,6 +88,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mobileOpen,
   onCloseMobile,
   onOpenInstallApp,
+  onOpenScanner,
 }) => {
   const standalone = isRunningStandalone();
   const navContent = (
@@ -158,8 +161,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ))}
       </nav>
 
-      {/* Footer Status & Install App Button */}
-      <div className="p-4 border-t border-slate-800 space-y-3 text-[11px] text-slate-400">
+      {/* Footer Status & Actions */}
+      <div className="p-4 border-t border-slate-800 space-y-2.5 text-[11px] text-slate-400">
+        <button
+          type="button"
+          onClick={() => {
+            onCloseMobile();
+            onOpenScanner();
+          }}
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-emerald-300 text-xs font-semibold transition-colors cursor-pointer"
+        >
+          <FileScan className="w-3.5 h-3.5" />
+          Fetch from PDF / JPG
+        </button>
         {!standalone && (
           <button
             type="button"

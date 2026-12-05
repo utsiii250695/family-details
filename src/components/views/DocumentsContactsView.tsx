@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Pencil, Phone, MapPin, KeyRound, Zap, Flame, Building2 } from 'lucide-react';
+import { Plus, Pencil, Phone, MapPin, KeyRound, Zap, Flame, Building2, FileScan } from 'lucide-react';
 import {
   BaseRecord,
   ContactRecord,
@@ -19,6 +19,7 @@ interface DocumentsViewProps {
   privacyMode: boolean;
   onAdd: (table: TableName, defaults?: Record<string, string | number>) => void;
   onEdit: (table: TableName, record: BaseRecord) => void;
+  onScanDocument?: () => void;
 }
 
 const DOC_TYPES = [
@@ -44,6 +45,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
   privacyMode,
   onAdd,
   onEdit,
+  onScanDocument,
 }) => {
   const [typeFilter, setTypeFilter] = useState('All');
   const q = searchQuery.trim().toLowerCase();
@@ -82,15 +84,27 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
             );
           })}
         </div>
-        <button
-          onClick={() =>
-            onAdd('Documents', { doc_type: typeFilter === 'All' ? 'Passport' : typeFilter, status: 'Valid' })
-          }
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Add Document / Card
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onScanDocument && (
+            <button
+              type="button"
+              onClick={onScanDocument}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              <FileScan className="w-4 h-4" />
+              Fetch from PDF / JPG
+            </button>
+          )}
+          <button
+            onClick={() =>
+              onAdd('Documents', { doc_type: typeFilter === 'All' ? 'Passport' : typeFilter, status: 'Valid' })
+            }
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Add Document / Card
+          </button>
+        </div>
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
@@ -191,6 +205,7 @@ interface LockersUtilitiesViewProps {
   privacyMode: boolean;
   onAdd: (table: TableName, defaults?: Record<string, string | number>) => void;
   onEdit: (table: TableName, record: BaseRecord) => void;
+  onScanDocument?: () => void;
 }
 
 export const LockersUtilitiesView: React.FC<LockersUtilitiesViewProps> = ({
@@ -199,6 +214,7 @@ export const LockersUtilitiesView: React.FC<LockersUtilitiesViewProps> = ({
   privacyMode,
   onAdd,
   onEdit,
+  onScanDocument,
 }) => {
   const q = searchQuery.trim().toLowerCase();
   const filtered = items.filter((i) =>
@@ -292,6 +308,7 @@ interface ContactsViewProps {
   searchQuery: string;
   onAdd: (table: TableName, defaults?: Record<string, string | number>) => void;
   onEdit: (table: TableName, record: BaseRecord) => void;
+  onScanDocument?: () => void;
 }
 
 export const ContactsView: React.FC<ContactsViewProps> = ({ contacts, searchQuery, onAdd, onEdit }) => {

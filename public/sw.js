@@ -1,7 +1,7 @@
 // Family Vault PWA Service Worker
 // Caches ONLY static UI shell assets — NEVER caches Google Apps Script API responses or user data.
 
-const CACHE_NAME = 'family-vault-shell-v2';
+const CACHE_NAME = 'family-vault-shell-v3';
 const SHELL_ASSETS = [
   './',
   './index.html',

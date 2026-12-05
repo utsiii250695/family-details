@@ -1,8 +1,30 @@
 import React, { useEffect, useState } from 'react';
-import { X, UserPlus, Save, Loader2, Trash2, FileBadge2, Heart, ShieldAlert } from 'lucide-react';
+import {
+  X,
+  UserPlus,
+  Save,
+  Loader2,
+  Trash2,
+  FileBadge2,
+  Heart,
+  ShieldAlert,
+  Home,
+  Building2,
+  CalendarOff,
+  FileScan,
+} from 'lucide-react';
 import { ContactRecord, MedicalRecord } from '../types/vault';
+import {
+  MemberLifeStatus,
+  ParsedMemberMeta,
+  parseMemberMeta,
+  parseMemberOffice,
+  serializeMemberMeta,
+  serializeMemberOffice,
+} from '../utils/memberMeta';
 
-export type MemberLifeStatus = 'Living' | 'Deceased';
+export type { MemberLifeStatus, ParsedMemberMeta };
+export { parseMemberMeta, parseMemberOffice, serializeMemberMeta, serializeMemberOffice };
 
 export interface MemberFormPayload {
   shortName: string;
@@ -10,10 +32,14 @@ export interface MemberFormPayload {
   relationship: string;
   dob: string;
   lifeStatus: MemberLifeStatus;
+  dateOfDeath: string;
+  /** Alias kept in sync with dateOfDeath */
   dateOfPassing: string;
   bloodGroup: string;
   phone: string;
   email: string;
+  residentialAddress: string;
+  officeAddress: string;
   notes: string;
   // Optional starter documents when creating a new member
   pan?: string;
@@ -30,6 +56,7 @@ interface AddMemberModalProps {
   existingContact: ContactRecord | null;
   existingBloodRecord: MedicalRecord | null;
   prefillShortName?: string;
+  prefillData?: Partial<MemberFormPayload> | null;
   onClose: () => void;
   onSave: (
     payload: MemberFormPayload,
@@ -37,6 +64,7 @@ interface AddMemberModalProps {
     existingBloodId?: string
   ) => Promise<void>;
   onDeleteMemberProfile?: (contactId: string) => Promise<void>;
+  onScanDocumentForMember?: (currentValues: Partial<MemberFormPayload>) => void;
 }
 
 const RELATIONSHIPS = [
@@ -57,66 +85,16 @@ const RELATIONSHIPS = [
 
 const BLOOD_GROUPS = ['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
-export interface ParsedMemberMeta {
-  relationship: string;
-  dob: string;
-  lifeStatus: MemberLifeStatus;
-  dateOfPassing: string;
-}
-
-export function parseMemberMeta(residenceField?: string): ParsedMemberMeta {
-  const raw = String(residenceField || '').trim();
-  if (!raw) {
-    return { relationship: '', dob: '', lifeStatus: 'Living', dateOfPassing: '' };
-  }
-  const parts = raw.split('|').map((s) => s.trim());
-  let relationship = '';
-  let dob = '';
-  let lifeStatus: MemberLifeStatus = 'Living';
-  let dateOfPassing = '';
-
-  parts.forEach((p) => {
-    const low = p.toLowerCase();
-    if (low.startsWith('dob:')) {
-      dob = p.slice(4).trim();
-    } else if (low.startsWith('rel:')) {
-      relationship = p.slice(4).trim();
-    } else if (low.startsWith('status:')) {
-      const val = p.slice(7).trim().toLowerCase();
-      lifeStatus = val === 'deceased' ? 'Deceased' : 'Living';
-    } else if (low.startsWith('dod:')) {
-      dateOfPassing = p.slice(4).trim();
-    } else if (!relationship) {
-      relationship = p;
-    }
-  });
-  return { relationship, dob, lifeStatus, dateOfPassing };
-}
-
-export function serializeMemberMeta(
-  relationship: string,
-  dob: string,
-  lifeStatus: MemberLifeStatus = 'Living',
-  dateOfPassing = ''
-): string {
-  const parts: string[] = [];
-  if (relationship.trim()) parts.push(`Rel: ${relationship.trim()}`);
-  if (dob.trim()) parts.push(`DOB: ${dob.trim()}`);
-  if (lifeStatus === 'Deceased') {
-    parts.push('Status: Deceased');
-    if (dateOfPassing.trim()) parts.push(`DOD: ${dateOfPassing.trim()}`);
-  }
-  return parts.join(' | ');
-}
-
 export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   isOpen,
   existingContact,
   existingBloodRecord,
   prefillShortName,
+  prefillData,
   onClose,
   onSave,
   onDeleteMemberProfile,
+  onScanDocumentForMember,
 }) => {
   const isEditing = Boolean(existingContact || prefillShortName);
 
@@ -125,10 +103,12 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   const [relationship, setRelationship] = useState('');
   const [dob, setDob] = useState('');
   const [lifeStatus, setLifeStatus] = useState<MemberLifeStatus>('Living');
-  const [dateOfPassing, setDateOfPassing] = useState('');
+  const [dateOfDeath, setDateOfDeath] = useState('');
   const [bloodGroup, setBloodGroup] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [residentialAddress, setResidentialAddress] = useState('');
+  const [officeAddress, setOfficeAddress] = useState('');
   const [notes, setNotes] = useState('');
 
   // Optional starter IDs for brand-new members
@@ -147,49 +127,86 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+
+    let initShort = '';
+    let initFull = '';
+    let initRel = '';
+    let initDob = '';
+    let initStatus: MemberLifeStatus = 'Living';
+    let initDod = '';
+    let initPhone = '';
+    let initEmail = '';
+    let initResAddr = '';
+    let initOffAddr = '';
+    let initNotes = '';
+    let initBlood = existingBloodRecord?.dosage_or_id || '';
+
     if (existingContact) {
       const meta = parseMemberMeta(existingContact.residence_address);
-      setShortName(existingContact.office_address || existingContact.name.split(' ')[0] || '');
-      setFullName(existingContact.name || '');
-      setRelationship(meta.relationship);
-      setDob(meta.dob);
-      setLifeStatus(meta.lifeStatus);
-      setDateOfPassing(meta.dateOfPassing);
-      setPhone(existingContact.phone || '');
-      setEmail(existingContact.email || '');
-      setNotes(existingContact.notes || '');
+      const office = parseMemberOffice(existingContact.office_address, existingContact.name);
+      initShort = office.shortName;
+      initOffAddr = office.officeAddress;
+      initFull = existingContact.name || '';
+      initRel = meta.relationship;
+      initDob = meta.dob;
+      initStatus = meta.lifeStatus;
+      initDod = meta.dateOfDeath;
+      initResAddr = meta.residentialAddress;
+      initPhone = existingContact.phone || '';
+      initEmail = existingContact.email || '';
+      initNotes = existingContact.notes || '';
     } else if (prefillShortName) {
-      setShortName(prefillShortName);
-      setFullName(prefillShortName);
-      setRelationship('');
-      setDob('');
-      setLifeStatus('Living');
-      setDateOfPassing('');
-      setPhone('');
-      setEmail('');
-      setNotes('');
-    } else {
-      setShortName('');
-      setFullName('');
-      setRelationship('');
-      setDob('');
-      setLifeStatus('Living');
-      setDateOfPassing('');
-      setPhone('');
-      setEmail('');
-      setNotes('');
+      initShort = prefillShortName;
+      initFull = prefillShortName;
     }
-    setBloodGroup(existingBloodRecord?.dosage_or_id || '');
-    setPan('');
-    setAadhaar('');
-    setPassportNo('');
-    setPassportIssue('');
-    setPassportExpiry('');
-    setDlNo('');
-    setDlExpiry('');
+
+    // Overlay any scanned / prefilled fields (preserving existing values where scan didn't find one)
+    if (prefillData) {
+      if (prefillData.fullName) initFull = prefillData.fullName;
+      if (prefillData.shortName) initShort = prefillData.shortName;
+      else if (prefillData.fullName && !initShort) {
+        initShort = prefillData.fullName.trim().split(/\s+/)[0] || '';
+      }
+      if (prefillData.relationship) initRel = prefillData.relationship;
+      if (prefillData.dob) initDob = prefillData.dob;
+      if (prefillData.dateOfDeath || prefillData.dateOfPassing) {
+        initDod = prefillData.dateOfDeath || prefillData.dateOfPassing || '';
+        initStatus = 'Deceased';
+      } else if (prefillData.lifeStatus) {
+        initStatus = prefillData.lifeStatus;
+      }
+      if (prefillData.bloodGroup) initBlood = prefillData.bloodGroup;
+      if (prefillData.phone) initPhone = prefillData.phone;
+      if (prefillData.email) initEmail = prefillData.email;
+      if (prefillData.residentialAddress) initResAddr = prefillData.residentialAddress;
+      if (prefillData.officeAddress) initOffAddr = prefillData.officeAddress;
+      if (prefillData.notes) initNotes = prefillData.notes;
+    }
+
+    setShortName(initShort);
+    setFullName(initFull);
+    setRelationship(initRel);
+    setDob(initDob);
+    setLifeStatus(initStatus);
+    setDateOfDeath(initDod);
+    setBloodGroup(initBlood);
+    setPhone(initPhone);
+    setEmail(initEmail);
+    setResidentialAddress(initResAddr);
+    setOfficeAddress(initOffAddr);
+    setNotes(initNotes);
+
+    setPan(prefillData?.pan || '');
+    setAadhaar(prefillData?.aadhaar || '');
+    setPassportNo(prefillData?.passportNo || '');
+    setPassportIssue(prefillData?.passportIssue || '');
+    setPassportExpiry(prefillData?.passportExpiry || '');
+    setDlNo(prefillData?.dlNo || '');
+    setDlExpiry(prefillData?.dlExpiry || '');
+
     setError('');
     setConfirmDelete(false);
-  }, [isOpen, existingContact, existingBloodRecord, prefillShortName]);
+  }, [isOpen, existingContact, existingBloodRecord, prefillShortName, prefillData]);
 
   if (!isOpen) return null;
 
@@ -198,6 +215,20 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
     if (!existingContact && !prefillShortName) {
       const first = val.trim().split(/\s+/)[0] || '';
       setShortName(first);
+    }
+  };
+
+  const handleLifeStatusChange = (next: MemberLifeStatus) => {
+    setLifeStatus(next);
+    if (next === 'Living') {
+      setDateOfDeath('');
+    }
+  };
+
+  const handleDateOfDeathChange = (val: string) => {
+    setDateOfDeath(val);
+    if (val.trim()) {
+      setLifeStatus('Deceased');
     }
   };
 
@@ -211,6 +242,9 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
       return;
     }
 
+    const cleanDod = dateOfDeath.trim();
+    const effectiveStatus: MemberLifeStatus = cleanDod ? 'Deceased' : lifeStatus;
+
     setSaving(true);
     try {
       await onSave(
@@ -219,11 +253,14 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
           fullName: cleanFull,
           relationship,
           dob,
-          lifeStatus,
-          dateOfPassing: lifeStatus === 'Deceased' ? dateOfPassing : '',
+          lifeStatus: effectiveStatus,
+          dateOfDeath: effectiveStatus === 'Deceased' ? cleanDod : '',
+          dateOfPassing: effectiveStatus === 'Deceased' ? cleanDod : '',
           bloodGroup,
           phone: phone.trim(),
           email: email.trim(),
+          residentialAddress: residentialAddress.trim(),
+          officeAddress: officeAddress.trim(),
           notes: notes.trim(),
           pan: pan.trim().toUpperCase(),
           aadhaar: aadhaar.trim(),
@@ -262,31 +299,68 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-3 sm:p-6">
       <div className="bg-white w-full max-w-2xl max-h-[90vh] rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
               <UserPlus className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-slate-900 truncate">
                 {existingContact
                   ? `Edit Member Profile — ${existingContact.name}`
                   : prefillShortName
                   ? `Complete Profile — ${prefillShortName}`
                   : 'Add New Family Member'}
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 truncate">
                 Saved directly to your Google Sheet &amp; immediately available across all filters
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onScanDocumentForMember && (
+              <button
+                type="button"
+                onClick={() =>
+                  onScanDocumentForMember({
+                    shortName,
+                    fullName,
+                    relationship,
+                    dob,
+                    lifeStatus,
+                    dateOfDeath,
+                    dateOfPassing: dateOfDeath,
+                    bloodGroup,
+                    phone,
+                    email,
+                    residentialAddress,
+                    officeAddress,
+                    notes,
+                    pan,
+                    aadhaar,
+                    passportNo,
+                    passportIssue,
+                    passportExpiry,
+                    dlNo,
+                    dlExpiry,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-semibold cursor-pointer"
+                title="Auto-fill member details from Aadhaar, PAN, Passport, DL, or Death Certificate PDF/JPG"
+              >
+                <FileScan className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Fetch from PDF / JPG</span>
+                <span className="sm:hidden">Scan</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
@@ -343,6 +417,25 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
             </div>
 
             <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1 flex items-center gap-1">
+                <Heart className="w-3.5 h-3.5 text-rose-500" />
+                Blood Group
+              </label>
+              <select
+                value={bloodGroup}
+                onChange={(e) => setBloodGroup(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="">Unknown / Select…</option>
+                {BLOOD_GROUPS.filter(Boolean).map((bg) => (
+                  <option key={bg} value={bg}>
+                    {bg}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Date of Birth</label>
               <input
                 type="date"
@@ -352,12 +445,33 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
               />
             </div>
 
+            {/* Date of Death — always visible & auto-sets Deceased status */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1 flex items-center gap-1">
+                <CalendarOff className="w-3.5 h-3.5 text-slate-500" />
+                Date of Death
+              </label>
+              <input
+                type="date"
+                value={dateOfDeath}
+                onChange={(e) => handleDateOfDeathChange(e.target.value)}
+                className={`w-full px-3 py-2 text-sm border rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                  dateOfDeath
+                    ? 'bg-slate-100 border-slate-500 font-semibold text-slate-900'
+                    : 'bg-slate-50 border-slate-300'
+                }`}
+              />
+              <p className="text-[10px] text-slate-400 mt-0.5">
+                Leave blank for living members. Entering a date automatically sets status to Deceased.
+              </p>
+            </div>
+
             {/* Member Status (Living / Deceased) */}
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Member Status</label>
               <select
                 value={lifeStatus}
-                onChange={(e) => setLifeStatus(e.target.value as MemberLifeStatus)}
+                onChange={(e) => handleLifeStatusChange(e.target.value as MemberLifeStatus)}
                 className={`w-full px-3 py-2 text-sm border rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
                   lifeStatus === 'Deceased'
                     ? 'bg-slate-800 text-white border-slate-700 font-semibold'
@@ -368,49 +482,6 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
                 <option value="Deceased">Deceased</option>
               </select>
             </div>
-
-            {lifeStatus === 'Deceased' ? (
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Date of Passing (Optional)
-                </label>
-                <input
-                  type="date"
-                  value={dateOfPassing}
-                  onChange={(e) => setDateOfPassing(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-            ) : (
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1 flex items-center gap-1">
-                  <Heart className="w-3.5 h-3.5 text-rose-500" />
-                  Blood Group
-                </label>
-                <select
-                  value={bloodGroup}
-                  onChange={(e) => setBloodGroup(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                >
-                  <option value="">Unknown / Select…</option>
-                  {BLOOD_GROUPS.filter(Boolean).map((bg) => (
-                    <option key={bg} value={bg}>
-                      {bg}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {lifeStatus === 'Deceased' && (
-              <div className="sm:col-span-2 p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs text-amber-900">
-                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
-                <div>
-                  <strong>Automatic Document &amp; Estate Relevance Activated:</strong> Once saved as{' '}
-                  <strong>Deceased</strong>, the system will automatically identify relevant IDs to retain for claims &amp; final tax filing (PAN, Aadhaar, Death Certificate), life insurance claims, bank/PPF/demat transmission, Will executors, nominee updates needed on other members&apos; records, and cards/IDs to cancel — while suppressing irrelevant renewal alerts.
-                </div>
-              </div>
-            )}
 
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Mobile Number</label>
@@ -423,13 +494,52 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
               />
             </div>
 
-            <div>
+            <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-slate-600 mb-1">Email Address</label>
               <input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@example.com"
+                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+
+            {lifeStatus === 'Deceased' && (
+              <div className="sm:col-span-2 p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs text-amber-900">
+                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                <div>
+                  <strong>Deceased Member &amp; Estate Mode:</strong> Hidden by default when viewing{' '}
+                  <strong>Living Only</strong> details (switch the toggle anytime to view). The system also builds an automatic Relevant Documents &amp; Estate Settlement Dossier (PAN, Aadhaar, Death Certificate, claims, bank transmission &amp; nominee updates).
+                </div>
+              </div>
+            )}
+
+            {/* Residential & Office Addresses */}
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-600 mb-1 flex items-center gap-1.5">
+                <Home className="w-3.5 h-3.5 text-indigo-600" />
+                Residential Address
+              </label>
+              <textarea
+                rows={2}
+                value={residentialAddress}
+                onChange={(e) => setResidentialAddress(e.target.value)}
+                placeholder="Flat / House No., Building, Street, City, State, PIN Code"
+                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-600 mb-1 flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5 text-sky-600" />
+                Office Address
+              </label>
+              <textarea
+                rows={2}
+                value={officeAddress}
+                onChange={(e) => setOfficeAddress(e.target.value)}
+                placeholder="Company / Clinic / Business Name, Office Floor, Street, City, PIN Code"
                 className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>

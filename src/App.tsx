@@ -12,6 +12,8 @@ import {
   UserPlus,
   Loader2,
   ShieldCheck,
+  FileScan,
+  Users,
 } from 'lucide-react';
 import { DEFAULT_API_URL } from './config';
 import {
@@ -37,12 +39,16 @@ import { MobileBottomNav } from './components/MobileBottomNav';
 import { InstallAppBanner, InstallAppModal } from './components/InstallAppBanner';
 import { UnmaskPasswordModal } from './components/UnmaskPasswordModal';
 import { RecordModal } from './components/RecordModal';
+import { AddMemberModal, MemberFormPayload } from './components/AddMemberModal';
+import { DocumentScannerModal } from './components/DocumentScannerModal';
 import {
-  AddMemberModal,
-  MemberFormPayload,
-  parseMemberMeta,
+  filterVaultDataForLiving,
+  getDeceasedMemberShortNames,
+  parseMemberOffice,
   serializeMemberMeta,
-} from './components/AddMemberModal';
+  serializeMemberOffice,
+} from './utils/memberMeta';
+import type { ScanTarget } from './utils/documentParser';
 import { OverviewView } from './components/views/OverviewView';
 import { MembersView } from './components/views/MembersView';
 import { InsuranceView } from './components/views/InsuranceView';
@@ -177,6 +183,7 @@ export function App() {
     return saved && saved in TAB_TITLES ? saved : 'overview';
   });
   const [memberFilter, setMemberFilter] = useState('All');
+  const [showDeceased, setShowDeceased] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [privacyMode, setPrivacyMode] = useState<boolean>(
     () => localStorage.getItem(PRIVACY_MODE_KEY) === '1'
@@ -200,7 +207,25 @@ export function App() {
     contact: ContactRecord | null;
     bloodRecord: MedicalRecord | null;
     prefillShortName?: string;
-  }>({ isOpen: false, contact: null, bloodRecord: null });
+    prefillData?: Partial<MemberFormPayload> | null;
+  }>({ isOpen: false, contact: null, bloodRecord: null, prefillData: null });
+
+  // PDF / JPG Document Scanner Modal state
+  const [scannerState, setScannerState] = useState<{
+    isOpen: boolean;
+    initialTarget: ScanTarget | 'auto';
+    returnToMember?: {
+      contact: ContactRecord | null;
+      bloodRecord: MedicalRecord | null;
+      prefillShortName?: string;
+      currentValues: Partial<MemberFormPayload>;
+    };
+    returnToRecord?: {
+      table: TableName;
+      record: BaseRecord | null;
+      currentValues: Record<string, string>;
+    };
+  }>({ isOpen: false, initialTarget: 'auto' });
 
   // Toast state
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -500,12 +525,13 @@ export function App() {
     const contactValues: Record<string, unknown> = {
       category: 'Family Member',
       name: payload.fullName,
-      office_address: payload.shortName,
+      office_address: serializeMemberOffice(payload.shortName, payload.officeAddress),
       residence_address: serializeMemberMeta(
         payload.relationship,
         payload.dob,
         payload.lifeStatus,
-        payload.dateOfPassing
+        payload.dateOfDeath || payload.dateOfPassing,
+        payload.residentialAddress
       ),
       phone: payload.phone,
       email: payload.email,
@@ -598,20 +624,36 @@ export function App() {
     [data.Alerts]
   );
 
-  // Set of lowercase short names of members marked Deceased
-  const deceasedMembers = useMemo(() => {
-    const set = new Set<string>();
-    data.Contacts.filter((c) => c.category === 'Family Member').forEach((c) => {
-      const meta = parseMemberMeta(c.residence_address);
-      if (meta.lifeStatus === 'Deceased') {
-        const short = (c.office_address || c.name.split(/\s+/)[0] || '').trim().toLowerCase();
-        if (short) set.add(short);
-      }
-    });
-    return set;
-  }, [data.Contacts]);
+  // Set of lowercase short names of members marked Deceased (or with a Date of Death)
+  const deceasedMembers = useMemo(
+    () => getDeceasedMemberShortNames(data.Contacts),
+    [data.Contacts]
+  );
 
-  // Dynamically derive family member filter pills from explicit Member profiles + Documents + Medical
+  // By default (showDeceased === false), filter vault data to Living persons' details only
+  const visibleData = useMemo(
+    () => (showDeceased ? data : filterVaultDataForLiving(data, deceasedMembers)),
+    [data, showDeceased, deceasedMembers]
+  );
+
+  // If Living Only mode is turned back on while a deceased member is selected, reset filter to All
+  useEffect(() => {
+    if (!showDeceased && memberFilter !== 'All' && deceasedMembers.has(memberFilter.toLowerCase())) {
+      setMemberFilter('All');
+    }
+  }, [showDeceased, memberFilter, deceasedMembers]);
+
+  const handleToggleShowDeceased = (next: boolean) => {
+    setShowDeceased(next);
+    showToast(
+      'success',
+      next
+        ? 'Showing all records including deceased members.'
+        : 'Showing living family members’ details only.'
+    );
+  };
+
+  // Dynamically derive family member filter pills from visible (Living by default) profiles + Documents + Medical
   const dynamicMembers = useMemo(() => {
     const map = new Map<string, string>();
     const addName = (raw?: string) => {
@@ -619,15 +661,17 @@ export function App() {
       if (!m) return;
       const low = m.toLowerCase();
       if (low === 'family' || low === 'all' || low.includes('huf')) return;
+      if (!showDeceased && deceasedMembers.has(low)) return;
       if (!map.has(low)) map.set(low, m);
     };
-    data.Contacts.filter((c) => c.category === 'Family Member').forEach((c) => {
-      addName(c.office_address || c.name.split(/\s+/)[0]);
+    visibleData.Contacts.filter((c) => c.category === 'Family Member').forEach((c) => {
+      const { shortName } = parseMemberOffice(c.office_address, c.name);
+      addName(shortName);
     });
-    data.Documents.forEach((d) => addName(d.member));
-    data.Medical.forEach((m) => addName(m.member));
+    visibleData.Documents.forEach((d) => addName(d.member));
+    visibleData.Medical.forEach((m) => addName(m.member));
     return ['All', ...Array.from(map.values()).sort(), 'HUF / Family'];
-  }, [data.Contacts, data.Documents, data.Medical]);
+  }, [visibleData.Contacts, visibleData.Documents, visibleData.Medical, showDeceased, deceasedMembers]);
 
   // Suggestions for RecordModal autocomplete (both short names and full names)
   const memberSuggestions = useMemo(() => {
@@ -637,10 +681,92 @@ export function App() {
     });
     data.Contacts.filter((c) => c.category === 'Family Member').forEach((c) => {
       if (c.name) set.add(c.name);
+      const { shortName } = parseMemberOffice(c.office_address, c.name);
+      if (shortName) set.add(shortName);
     });
     set.add('Family');
     return Array.from(set).sort();
   }, [dynamicMembers, data.Contacts]);
+
+  const openScanner = (initialTarget: ScanTarget | 'auto' = 'auto') => {
+    setScannerState({ isOpen: true, initialTarget });
+  };
+
+  const handleApplyScanToTable = (table: TableName, fields: Record<string, string | number>) => {
+    const ret = scannerState.returnToRecord;
+    if (ret && ret.table === table) {
+      const merged: Record<string, string | number> = { ...ret.currentValues };
+      Object.entries(fields).forEach(([k, v]) => {
+        if (v !== '' && v !== undefined && v !== null) merged[k] = v;
+      });
+      setModalState({ isOpen: true, table, record: ret.record, defaults: merged });
+    } else {
+      setModalState({ isOpen: true, table, record: null, defaults: fields });
+    }
+    setScannerState({ isOpen: false, initialTarget: 'auto' });
+    showToast('success', `Extracted fields loaded into ${table.replace('_', ' ')} form — review & save.`);
+  };
+
+  const handleApplyScanToMember = (scanned: Partial<MemberFormPayload>) => {
+    const ret = scannerState.returnToMember;
+    if (ret) {
+      const merged: Partial<MemberFormPayload> = { ...ret.currentValues };
+      (Object.keys(scanned) as (keyof MemberFormPayload)[]).forEach((k) => {
+        const v = scanned[k];
+        if (v !== undefined && v !== null && String(v).trim() !== '') {
+          (merged as Record<string, unknown>)[k] = v;
+        }
+      });
+      setMemberModalState({
+        isOpen: true,
+        contact: ret.contact,
+        bloodRecord: ret.bloodRecord,
+        prefillShortName: ret.prefillShortName,
+        prefillData: merged,
+      });
+      setScannerState({ isOpen: false, initialTarget: 'auto' });
+      showToast('success', 'Extracted PDF/JPG details merged into member form.');
+      return;
+    }
+
+    // Try matching an existing Family Member profile by shortName or fullName
+    const targetFull = (scanned.fullName || '').trim().toLowerCase();
+    const targetShort = (scanned.shortName || '').trim().toLowerCase();
+    const matchedContact =
+      data.Contacts.find((c) => {
+        if (c.category !== 'Family Member') return false;
+        const { shortName } = parseMemberOffice(c.office_address, c.name);
+        return (
+          (targetFull && c.name.trim().toLowerCase() === targetFull) ||
+          (targetShort && shortName.trim().toLowerCase() === targetShort)
+        );
+      }) || null;
+
+    const matchedShort = matchedContact
+      ? parseMemberOffice(matchedContact.office_address, matchedContact.name).shortName
+      : targetShort;
+    const matchedBlood = matchedShort
+      ? data.Medical.find(
+          (m) =>
+            m.record_type === 'Blood Group' &&
+            m.member.trim().toLowerCase() === matchedShort.toLowerCase()
+        ) || null
+      : null;
+
+    setMemberModalState({
+      isOpen: true,
+      contact: matchedContact,
+      bloodRecord: matchedBlood,
+      prefillData: scanned,
+    });
+    setScannerState({ isOpen: false, initialTarget: 'auto' });
+    showToast(
+      'success',
+      matchedContact
+        ? `Matched ${matchedContact.name} — review extracted details & Save.`
+        : 'Extracted PDF/JPG details loaded into New Member form.'
+    );
+  };
 
   if (restoring) {
     return (
@@ -679,6 +805,7 @@ export function App() {
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
         onOpenInstallApp={() => setInstallModalOpen(true)}
+        onOpenScanner={() => openScanner('auto')}
       />
 
       <div className="flex-1 flex flex-col min-w-0">
@@ -720,6 +847,40 @@ export function App() {
                   </button>
                 )}
               </div>
+
+              {/* Fetch Data from PDF / JPG */}
+              <button
+                type="button"
+                onClick={() => openScanner('auto')}
+                title="Extract data from a PDF or JPG document into the vault"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 transition-colors cursor-pointer shrink-0"
+              >
+                <FileScan className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">Scan PDF/JPG</span>
+              </button>
+
+              {/* Living Only / Include Deceased Global Toggle */}
+              <button
+                type="button"
+                onClick={() => handleToggleShowDeceased(!showDeceased)}
+                title={
+                  showDeceased
+                    ? 'Showing all members (Living + Deceased). Click to show Living Only.'
+                    : 'Showing Living members only (default). Click to include Deceased members.'
+                }
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer shrink-0 ${
+                  showDeceased
+                    ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
+                    : 'bg-white border-slate-300 text-slate-700 hover:border-emerald-400'
+                }`}
+              >
+                <Users className={`w-3.5 h-3.5 ${showDeceased ? 'text-amber-600' : 'text-emerald-600'}`} />
+                <span className="hidden md:inline">
+                  {showDeceased
+                    ? `All${deceasedMembers.size > 0 ? ` (+${deceasedMembers.size} Dec.)` : ''}`
+                    : `Living Only${deceasedMembers.size > 0 ? ` (${deceasedMembers.size} hidden)` : ''}`}
+                </span>
+              </button>
 
               {/* Privacy Mask Toggle */}
               <button
@@ -779,7 +940,9 @@ export function App() {
               ))}
               <button
                 type="button"
-                onClick={() => setMemberModalState({ isOpen: true, contact: null, bloodRecord: null })}
+                onClick={() =>
+                  setMemberModalState({ isOpen: true, contact: null, bloodRecord: null, prefillData: null })
+                }
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-colors cursor-pointer shrink-0 ml-1"
               >
                 <UserPlus className="w-3 h-3" />
@@ -793,15 +956,17 @@ export function App() {
         <main className="flex-1 p-4 sm:p-6 pb-24 lg:pb-6 max-w-[1440px] w-full mx-auto">
           <InstallAppBanner onOpenInstallModal={() => setInstallModalOpen(true)} />
           {activeTab === 'overview' && (
-            <OverviewView data={data} privacyMode={privacyMode} onNavigate={setActiveTab} />
+            <OverviewView data={visibleData} privacyMode={privacyMode} onNavigate={setActiveTab} />
           )}
           {activeTab === 'members' && (
             <MembersView
               data={data}
               searchQuery={searchQuery}
               privacyMode={privacyMode}
+              showDeceased={showDeceased}
+              onToggleShowDeceased={handleToggleShowDeceased}
               onAddNewMember={() =>
-                setMemberModalState({ isOpen: true, contact: null, bloodRecord: null })
+                setMemberModalState({ isOpen: true, contact: null, bloodRecord: null, prefillData: null })
               }
               onEditMember={(contact, bloodRecord, shortName) =>
                 setMemberModalState({
@@ -809,10 +974,14 @@ export function App() {
                   contact,
                   bloodRecord,
                   prefillShortName: shortName,
+                  prefillData: null,
                 })
               }
               onQuickAddRecord={openAddModal}
               onInspectMember={(shortName, targetTab) => {
+                if (deceasedMembers.has(shortName.toLowerCase())) {
+                  setShowDeceased(true);
+                }
                 setMemberFilter(shortName);
                 setActiveTab(targetTab);
               }}
@@ -820,10 +989,10 @@ export function App() {
           )}
           {activeTab === 'insurance' && (
             <InsuranceView
-              policies={data.Life_Insurance}
-              provisions={data.Premium_Provisions}
-              inflows={data.Maturity_Inflows}
-              jeevanDhara={data.Jeevan_Dhara}
+              policies={visibleData.Life_Insurance}
+              provisions={visibleData.Premium_Provisions}
+              inflows={visibleData.Maturity_Inflows}
+              jeevanDhara={visibleData.Jeevan_Dhara}
               memberFilter={memberFilter}
               searchQuery={searchQuery}
               privacyMode={privacyMode}
@@ -833,8 +1002,8 @@ export function App() {
           )}
           {activeTab === 'fds' && (
             <FixedDepositsView
-              fds={data.Fixed_Deposits}
-              provisions={data.Premium_Provisions}
+              fds={visibleData.Fixed_Deposits}
+              provisions={visibleData.Premium_Provisions}
               memberFilter={memberFilter}
               searchQuery={searchQuery}
               privacyMode={privacyMode}
@@ -844,7 +1013,7 @@ export function App() {
           )}
           {activeTab === 'banking' && (
             <BankingView
-              accounts={data.Bank_Accounts}
+              accounts={visibleData.Bank_Accounts}
               memberFilter={memberFilter}
               searchQuery={searchQuery}
               privacyMode={privacyMode}
@@ -854,8 +1023,8 @@ export function App() {
           )}
           {activeTab === 'health' && (
             <HealthView
-              mediclaim={data.Mediclaim}
-              medical={data.Medical}
+              mediclaim={visibleData.Mediclaim}
+              medical={visibleData.Medical}
               memberFilter={memberFilter}
               searchQuery={searchQuery}
               privacyMode={privacyMode}
@@ -865,18 +1034,19 @@ export function App() {
           )}
           {activeTab === 'documents' && (
             <DocumentsView
-              documents={data.Documents}
+              documents={visibleData.Documents}
               deceasedMembers={deceasedMembers}
               memberFilter={memberFilter}
               searchQuery={searchQuery}
               privacyMode={privacyMode}
               onAdd={openAddModal}
               onEdit={openEditModal}
+              onScanDocument={() => openScanner('Documents')}
             />
           )}
           {activeTab === 'lockers' && (
             <LockersUtilitiesView
-              items={data.Lockers_Utilities}
+              items={visibleData.Lockers_Utilities}
               searchQuery={searchQuery}
               privacyMode={privacyMode}
               onAdd={openAddModal}
@@ -885,7 +1055,7 @@ export function App() {
           )}
           {activeTab === 'contacts' && (
             <ContactsView
-              contacts={data.Contacts}
+              contacts={visibleData.Contacts}
               searchQuery={searchQuery}
               onAdd={openAddModal}
               onEdit={openEditModal}
@@ -893,7 +1063,7 @@ export function App() {
           )}
           {activeTab === 'wills' && (
             <WillsView
-              wills={data.Wills}
+              wills={visibleData.Wills}
               memberFilter={memberFilter}
               searchQuery={searchQuery}
               onAdd={openAddModal}
@@ -935,6 +1105,15 @@ export function App() {
         onClose={() => setModalState((s) => ({ ...s, isOpen: false }))}
         onSave={handleSaveRecord}
         onDelete={handleDeleteRecord}
+        onScanForTable={(table, currentValues) => {
+          const rec = modalState.record;
+          setModalState((s) => ({ ...s, isOpen: false }));
+          setScannerState({
+            isOpen: true,
+            initialTarget: table,
+            returnToRecord: { table, record: rec, currentValues },
+          });
+        }}
       />
 
       {/* Add / Edit Family Member Modal */}
@@ -943,9 +1122,34 @@ export function App() {
         existingContact={memberModalState.contact}
         existingBloodRecord={memberModalState.bloodRecord}
         prefillShortName={memberModalState.prefillShortName}
-        onClose={() => setMemberModalState((s) => ({ ...s, isOpen: false }))}
+        prefillData={memberModalState.prefillData}
+        onClose={() => setMemberModalState((s) => ({ ...s, isOpen: false, prefillData: null }))}
         onSave={handleSaveMember}
         onDeleteMemberProfile={handleDeleteMemberProfile}
+        onScanDocumentForMember={(currentValues) => {
+          const snapshot = {
+            contact: memberModalState.contact,
+            bloodRecord: memberModalState.bloodRecord,
+            prefillShortName: memberModalState.prefillShortName,
+            currentValues,
+          };
+          setMemberModalState((s) => ({ ...s, isOpen: false }));
+          setScannerState({
+            isOpen: true,
+            initialTarget: 'Family_Member',
+            returnToMember: snapshot,
+          });
+        }}
+      />
+
+      {/* PDF / JPG Data Fetch & OCR Extraction Modal */}
+      <DocumentScannerModal
+        isOpen={scannerState.isOpen}
+        initialTarget={scannerState.initialTarget}
+        onApplyToTable={handleApplyScanToTable}
+        onApplyToMember={handleApplyScanToMember}
+        onDirectSaveToTable={handleSaveRecord}
+        onClose={() => setScannerState({ isOpen: false, initialTarget: 'auto' })}
       />
 
       {/* Mobile Bottom Navigation Bar */}
@@ -954,6 +1158,7 @@ export function App() {
         onSelect={setActiveTab}
         openAlertsCount={openAlertsCount}
         onOpenInstallApp={() => setInstallModalOpen(true)}
+        onOpenScanner={() => openScanner('auto')}
       />
 
       {/* Always-accessible Install App Guide / Trigger Modal */}

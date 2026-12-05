@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   Settings,
   Smartphone,
+  FileScan,
   X,
 } from 'lucide-react';
 import { NavTab } from './Sidebar';
@@ -24,6 +25,7 @@ interface MobileBottomNavProps {
   onSelect: (tab: NavTab) => void;
   openAlertsCount: number;
   onOpenInstallApp: () => void;
+  onOpenScanner: () => void;
 }
 
 const PRIMARY_TABS: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -49,6 +51,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   onSelect,
   openAlertsCount,
   onOpenInstallApp,
+  onOpenScanner,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
   const standalone = isRunningStandalone();
@@ -110,6 +113,17 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 );
               })}
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                setMoreOpen(false);
+                onOpenScanner();
+              }}
+              className="w-full mb-2.5 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <FileScan className="w-4 h-4" />
+              Fetch Data from PDF / JPG
+            </button>
             {!standalone && (
               <button
                 type="button"

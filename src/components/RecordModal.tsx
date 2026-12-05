@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Save, Trash2, Loader2, Sparkles } from 'lucide-react';
+import { X, Save, Trash2, Loader2, Sparkles, FileScan } from 'lucide-react';
 import { BaseRecord, TABLE_SCHEMAS, TableName } from '../types/vault';
 import { MONTHS, toNum } from '../utils/formatters';
 
@@ -12,6 +12,7 @@ interface RecordModalProps {
   onClose: () => void;
   onSave: (table: TableName, values: Record<string, unknown>, existingId?: string) => Promise<void>;
   onDelete?: (table: TableName, id: string) => Promise<void>;
+  onScanForTable?: (table: TableName, currentValues: Record<string, string>) => void;
 }
 
 const MEMBER_FIELD_KEYS = new Set(['member', 'holder', 'nominee', 'holders', 'testator', 'first_nominee', 'second_nominee']);
@@ -25,6 +26,7 @@ export const RecordModal: React.FC<RecordModalProps> = ({
   onClose,
   onSave,
   onDelete,
+  onScanForTable,
 }) => {
   const schema = TABLE_SCHEMAS[table];
   const [formValues, setFormValues] = useState<Record<string, string>>({});
@@ -37,7 +39,9 @@ export const RecordModal: React.FC<RecordModalProps> = ({
     if (!isOpen) return;
     const init: Record<string, string> = {};
     schema.fields.forEach((f) => {
-      if (record && record[f.key] !== undefined && record[f.key] !== null) {
+      if (initialDefaults && initialDefaults[f.key] !== undefined && String(initialDefaults[f.key]) !== '') {
+        init[f.key] = String(initialDefaults[f.key]);
+      } else if (record && record[f.key] !== undefined && record[f.key] !== null) {
         init[f.key] = String(record[f.key]);
       } else if (initialDefaults && initialDefaults[f.key] !== undefined) {
         init[f.key] = String(initialDefaults[f.key]);
@@ -141,22 +145,36 @@ export const RecordModal: React.FC<RecordModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-3 sm:p-6">
       <div className="bg-white w-full max-w-2xl max-h-[90vh] rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 gap-3">
+          <div className="min-w-0">
+            <h2 className="text-base font-bold text-slate-900 truncate">
               {record ? `Edit ${schema.singular}` : `Add New ${schema.singular}`}
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5 truncate">
               Synced directly to sheet tab <span className="font-mono font-semibold text-indigo-700">{table}</span>
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onScanForTable && (
+              <button
+                type="button"
+                onClick={() => onScanForTable(table, formValues)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-semibold cursor-pointer"
+                title="Auto-fill this form from a PDF or JPG document"
+              >
+                <FileScan className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Fetch from PDF / JPG</span>
+                <span className="sm:hidden">Scan</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Form Body */}

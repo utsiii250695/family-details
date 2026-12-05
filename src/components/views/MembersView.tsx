@@ -10,10 +10,17 @@ import {
   Phone,
   Mail,
   Calendar,
+  CalendarOff,
   ArrowRight,
   AlertTriangle,
   Plus,
   FileCheck2,
+  Home,
+  Building2,
+  Copy,
+  Check,
+  Users,
+  Eye,
 } from 'lucide-react';
 import { ContactRecord, MedicalRecord, TableName, VaultData } from '../../types/vault';
 import {
@@ -24,14 +31,17 @@ import {
   matchesPrimaryPerson,
   toNum,
 } from '../../utils/formatters';
-import { MemberLifeStatus, parseMemberMeta } from '../AddMemberModal';
+import { MemberLifeStatus, parseMemberMeta, parseMemberOffice } from '../../utils/memberMeta';
 import { DeceasedDossierModal } from '../DeceasedDossierModal';
 import { NavTab } from '../Sidebar';
 
 interface MembersViewProps {
+  /** Full unfiltered vault data so deceased members & dossiers can be toggled/inspected accurately */
   data: VaultData;
   searchQuery: string;
   privacyMode: boolean;
+  showDeceased: boolean;
+  onToggleShowDeceased: (show: boolean) => void;
   onAddNewMember: () => void;
   onEditMember: (contact: ContactRecord | null, bloodRecord: MedicalRecord | null, shortName?: string) => void;
   onQuickAddRecord: (table: TableName, defaults: Record<string, string | number>) => void;
@@ -44,9 +54,11 @@ interface MemberSummary {
   relationship: string;
   dob: string;
   lifeStatus: MemberLifeStatus;
-  dateOfPassing: string;
+  dateOfDeath: string;
   phone: string;
   email: string;
+  residentialAddress: string;
+  officeAddress: string;
   notes: string;
   contactRecord: ContactRecord | null;
   bloodRecord: MedicalRecord | null;
@@ -89,22 +101,31 @@ export const MembersView: React.FC<MembersViewProps> = ({
   data,
   searchQuery,
   privacyMode,
+  showDeceased,
+  onToggleShowDeceased,
   onAddNewMember,
   onEditMember,
   onQuickAddRecord,
   onInspectMember,
 }) => {
   const [dossierMember, setDossierMember] = useState<MemberSummary | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const q = searchQuery.trim().toLowerCase();
 
-  const members = useMemo<MemberSummary[]>(() => {
+  const copyText = (key: string, text: string) => {
+    navigator.clipboard.writeText(text).catch(() => {});
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 1600);
+  };
+
+  const allMembers = useMemo<MemberSummary[]>(() => {
     const map = new Map<string, { shortName: string; contact: ContactRecord | null }>();
 
     // 1. Explicit Family Member profiles stored in Contacts (category === 'Family Member')
     data.Contacts.filter((c) => c.category === 'Family Member').forEach((c) => {
-      const short = (c.office_address || c.name.split(/\s+/)[0] || c.name).trim();
-      if (short) {
-        map.set(short.toLowerCase(), { shortName: short, contact: c });
+      const { shortName } = parseMemberOffice(c.office_address, c.name);
+      if (shortName) {
+        map.set(shortName.toLowerCase(), { shortName, contact: c });
       }
     });
 
@@ -126,6 +147,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
     return Array.from(map.values())
       .map(({ shortName, contact }) => {
         const meta = parseMemberMeta(contact?.residence_address);
+        const office = parseMemberOffice(contact?.office_address, contact?.name);
         const bloodRecord =
           data.Medical.find(
             (m) =>
@@ -187,9 +209,11 @@ export const MembersView: React.FC<MembersViewProps> = ({
           relationship: meta.relationship,
           dob: meta.dob,
           lifeStatus: meta.lifeStatus,
-          dateOfPassing: meta.dateOfPassing,
+          dateOfDeath: meta.dateOfDeath,
           phone: contact?.phone || '',
           email: contact?.email || '',
+          residentialAddress: meta.residentialAddress,
+          officeAddress: office.officeAddress,
           notes: contact?.notes || '',
           contactRecord: contact,
           bloodRecord,
@@ -204,38 +228,107 @@ export const MembersView: React.FC<MembersViewProps> = ({
           nomineeRefsCount,
         };
       })
-      .filter((m) => {
-        if (!q) return true;
-        return `${m.fullName} ${m.shortName} ${m.relationship} ${m.lifeStatus} ${m.phone} ${m.email} ${m.notes}`
-          .toLowerCase()
-          .includes(q);
-      })
       .sort((a, b) => {
         if (a.lifeStatus !== b.lifeStatus) return a.lifeStatus === 'Living' ? -1 : 1;
         return a.shortName.localeCompare(b.shortName);
       });
-  }, [data, q]);
+  }, [data]);
+
+  const livingCount = useMemo(
+    () => allMembers.filter((m) => m.lifeStatus === 'Living').length,
+    [allMembers]
+  );
+  const deceasedCount = useMemo(
+    () => allMembers.filter((m) => m.lifeStatus === 'Deceased').length,
+    [allMembers]
+  );
+
+  const members = useMemo(() => {
+    return allMembers
+      .filter((m) => (showDeceased ? true : m.lifeStatus === 'Living'))
+      .filter((m) => {
+        if (!q) return true;
+        return `${m.fullName} ${m.shortName} ${m.relationship} ${m.lifeStatus} ${m.dateOfDeath} ${m.phone} ${m.email} ${m.residentialAddress} ${m.officeAddress} ${m.notes}`
+          .toLowerCase()
+          .includes(q);
+      });
+  }, [allMembers, showDeceased, q]);
 
   return (
     <div className="space-y-5">
       {/* Header Banner */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
         <div>
-          <h3 className="text-base font-bold text-slate-900">
-            Family Members Directory ({members.length})
-          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-base font-bold text-slate-900">
+              Family Members Directory ({members.length})
+            </h3>
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+              {showDeceased
+                ? `All Members (${livingCount} Living · ${deceasedCount} Deceased)`
+                : `Living Only (${livingCount})`}
+            </span>
+          </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Add new family members, edit contact/DOB/status (Living or Deceased), and view auto-identified estate documents.
+            Showing living members by default. Manage residential &amp; office addresses, DOB, Date of Death &amp; estate dossiers.
           </p>
         </div>
-        <button
-          onClick={onAddNewMember}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm cursor-pointer"
-        >
-          <UserPlus className="w-4 h-4" />
-          Add Family Member
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Living Only / Include Deceased Toggle */}
+          <div className="inline-flex p-0.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => onToggleShowDeceased(false)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                !showDeceased
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5 text-emerald-600" />
+              Living Only ({livingCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => onToggleShowDeceased(true)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                showDeceased
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" />
+              Include Deceased ({deceasedCount})
+            </button>
+          </div>
+
+          <button
+            onClick={onAddNewMember}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm cursor-pointer"
+          >
+            <UserPlus className="w-4 h-4" />
+            Add Family Member
+          </button>
+        </div>
       </div>
+
+      {/* Subtle banner when deceased members are hidden */}
+      {!showDeceased && deceasedCount > 0 && (
+        <div className="px-4 py-2.5 rounded-xl bg-slate-100 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+          <span>
+            <strong>{deceasedCount}</strong> deceased member{deceasedCount > 1 ? 's' : ''} hidden under default{' '}
+            <strong>Living Only</strong> view across the vault.
+          </span>
+          <button
+            type="button"
+            onClick={() => onToggleShowDeceased(true)}
+            className="text-indigo-700 font-semibold hover:underline cursor-pointer"
+          >
+            Show Deceased Members &amp; Estate Dossiers →
+          </button>
+        </div>
+      )}
 
       {/* Member Cards Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -246,7 +339,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
             .slice(0, 2)
             .map((w) => w[0]?.toUpperCase() || '')
             .join('');
-          const age = computeAge(m.dob, isDeceased ? m.dateOfPassing : undefined);
+          const age = computeAge(m.dob, isDeceased ? m.dateOfDeath : undefined);
 
           return (
             <div
@@ -290,17 +383,18 @@ export const MembersView: React.FC<MembersViewProps> = ({
                           {m.relationship}
                         </span>
                       ) : (
-                        <span className="text-[11px] text-slate-400 italic">Click Edit to add relation, DOB or status</span>
+                        <span className="text-[11px] text-slate-400 italic">Click Edit to add relation, addresses, DOB or DOD</span>
                       )}
                       {m.dob && (
                         <span className="inline-flex items-center gap-1 text-[11px]">
                           <Calendar className="w-3 h-3" />
-                          {formatDate(m.dob)} {age && `(${age})`}
+                          DOB: {formatDate(m.dob)} {age && `(${age})`}
                         </span>
                       )}
-                      {isDeceased && m.dateOfPassing && (
-                        <span className="text-[11px] font-medium text-slate-600">
-                          · Passed {formatDate(m.dateOfPassing)}
+                      {isDeceased && m.dateOfDeath && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-200/80 text-slate-800 text-[11px] font-semibold">
+                          <CalendarOff className="w-3 h-3 text-slate-600" />
+                          Date of Death: {formatDate(m.dateOfDeath)}
                         </span>
                       )}
                     </div>
@@ -341,22 +435,83 @@ export const MembersView: React.FC<MembersViewProps> = ({
                 </div>
               )}
 
-              {/* Contact info strip (if available) */}
-              {(m.phone || m.email || m.notes) && (
-                <div className="px-5 py-2.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
-                  {m.phone && (
-                    <a href={`tel:${m.phone}`} className="inline-flex items-center gap-1.5 hover:text-indigo-600">
-                      <Phone className="w-3.5 h-3.5 text-emerald-600" />
-                      <span className="font-mono">{m.phone}</span>
-                    </a>
+              {/* Contact & Addresses strip (if available) */}
+              {(m.phone || m.email || m.residentialAddress || m.officeAddress || m.notes) && (
+                <div className="px-5 py-3 bg-slate-50/70 border-b border-slate-100 space-y-2 text-xs text-slate-600">
+                  {(m.phone || m.email) && (
+                    <div className="flex flex-wrap gap-x-4 gap-y-1">
+                      {m.phone && (
+                        <a href={`tel:${m.phone}`} className="inline-flex items-center gap-1.5 hover:text-indigo-600">
+                          <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                          <span className="font-mono">{m.phone}</span>
+                        </a>
+                      )}
+                      {m.email && (
+                        <a href={`mailto:${m.email}`} className="inline-flex items-center gap-1.5 hover:text-indigo-600">
+                          <Mail className="w-3.5 h-3.5 text-sky-600" />
+                          <span>{m.email}</span>
+                        </a>
+                      )}
+                    </div>
                   )}
-                  {m.email && (
-                    <a href={`mailto:${m.email}`} className="inline-flex items-center gap-1.5 hover:text-indigo-600">
-                      <Mail className="w-3.5 h-3.5 text-sky-600" />
-                      <span>{m.email}</span>
-                    </a>
+
+                  {m.residentialAddress && (
+                    <div className="flex items-start justify-between gap-2 p-2 rounded-lg bg-white border border-slate-200/70">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <Home className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                            Residential Address
+                          </span>
+                          <span className="text-xs text-slate-700 whitespace-pre-line break-words">
+                            {m.residentialAddress}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyText(`${m.shortName}-res`, m.residentialAddress)}
+                        title="Copy residential address"
+                        className="p-1 rounded-md text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 shrink-0 cursor-pointer"
+                      >
+                        {copiedKey === `${m.shortName}-res` ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
                   )}
-                  {m.notes && <span className="text-[11px] text-slate-500 w-full">{m.notes}</span>}
+
+                  {m.officeAddress && (
+                    <div className="flex items-start justify-between gap-2 p-2 rounded-lg bg-white border border-slate-200/70">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <Building2 className="w-3.5 h-3.5 text-sky-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                            Office Address
+                          </span>
+                          <span className="text-xs text-slate-700 whitespace-pre-line break-words">
+                            {m.officeAddress}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyText(`${m.shortName}-off`, m.officeAddress)}
+                        title="Copy office address"
+                        className="p-1 rounded-md text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 shrink-0 cursor-pointer"
+                      >
+                        {copiedKey === `${m.shortName}-off` ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  )}
+
+                  {m.notes && <div className="text-[11px] text-slate-500">{m.notes}</div>}
                 </div>
               )}
 
@@ -439,8 +594,9 @@ export const MembersView: React.FC<MembersViewProps> = ({
                           onQuickAddRecord('Documents', {
                             doc_type: 'Death Certificate',
                             member: m.shortName,
-                            issue_date: m.dateOfPassing || '',
+                            issue_date: m.dateOfDeath || '',
                             status: 'Keep for Claims',
+                            notes: m.dateOfDeath ? `Date of Death: ${m.dateOfDeath}` : '',
                           })
                         }
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:border-indigo-400 text-[11px] font-semibold text-slate-800 cursor-pointer"
@@ -506,6 +662,21 @@ export const MembersView: React.FC<MembersViewProps> = ({
             </div>
           );
         })}
+
+        {members.length === 0 && (
+          <div className="lg:col-span-2 bg-white rounded-2xl p-10 text-center border border-slate-200 space-y-2">
+            <p className="text-sm font-semibold text-slate-600">No members match the current filter.</p>
+            {!showDeceased && deceasedCount > 0 && (
+              <button
+                type="button"
+                onClick={() => onToggleShowDeceased(true)}
+                className="text-xs font-semibold text-indigo-600 hover:underline cursor-pointer"
+              >
+                Include {deceasedCount} deceased member{deceasedCount > 1 ? 's' : ''}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Deceased Member Relevant Documents & Settlement Dossier Modal */}
@@ -514,7 +685,9 @@ export const MembersView: React.FC<MembersViewProps> = ({
           isOpen={Boolean(dossierMember)}
           shortName={dossierMember.shortName}
           fullName={dossierMember.fullName}
-          dateOfPassing={dossierMember.dateOfPassing}
+          dateOfPassing={dossierMember.dateOfDeath}
+          residentialAddress={dossierMember.residentialAddress}
+          officeAddress={dossierMember.officeAddress}
           data={data}
           privacyMode={privacyMode}
           onClose={() => setDossierMember(null)}

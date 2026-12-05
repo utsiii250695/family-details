@@ -2,7 +2,6 @@ import React, { useMemo } from 'react';
 import {
   X,
   FileCheck2,
-  ShieldAlert,
   Landmark,
   ScrollText,
   CreditCard,
@@ -12,9 +11,11 @@ import {
   HeartPulse,
   CheckCircle2,
   AlertTriangle,
+  Home,
+  Building2,
 } from 'lucide-react';
 import { TableName, VaultData } from '../types/vault';
-import { formatDate, formatINR, matchesMemberFilter, matchesPrimaryPerson, toNum } from '../utils/formatters';
+import { formatDate, formatINR, matchesMemberFilter, matchesPrimaryPerson } from '../utils/formatters';
 import { SensitiveValue } from './SensitiveValue';
 
 interface DeceasedDossierModalProps {
@@ -22,6 +23,8 @@ interface DeceasedDossierModalProps {
   shortName: string;
   fullName: string;
   dateOfPassing: string;
+  residentialAddress?: string;
+  officeAddress?: string;
   data: VaultData;
   privacyMode: boolean;
   onClose: () => void;
@@ -114,6 +117,8 @@ export const DeceasedDossierModal: React.FC<DeceasedDossierModalProps> = ({
   shortName,
   fullName,
   dateOfPassing,
+  residentialAddress,
+  officeAddress,
   data,
   privacyMode,
   onClose,
@@ -227,7 +232,9 @@ export const DeceasedDossierModal: React.FC<DeceasedDossierModalProps> = ({
                 Deceased · Estate &amp; Document Relevance
               </span>
               {dateOfPassing && (
-                <span className="text-xs text-slate-300">Passed: {formatDate(dateOfPassing)}</span>
+                <span className="text-xs font-semibold text-amber-200">
+                  Date of Death: {formatDate(dateOfPassing)}
+                </span>
               )}
             </div>
             <h2 className="text-lg font-bold mt-1">{fullName} — Relevant Documents &amp; Action Plan</h2>
@@ -256,6 +263,34 @@ export const DeceasedDossierModal: React.FC<DeceasedDossierModalProps> = ({
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6 text-xs">
+          {/* Last Recorded Residential & Office Addresses (for claims & legal forms) */}
+          {(residentialAddress || officeAddress) && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {residentialAddress && (
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5">
+                  <Home className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Last Residential Address
+                    </div>
+                    <p className="text-xs text-slate-800 mt-0.5 whitespace-pre-line">{residentialAddress}</p>
+                  </div>
+                </div>
+              )}
+              {officeAddress && (
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5">
+                  <Building2 className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Last Office Address
+                    </div>
+                    <p className="text-xs text-slate-800 mt-0.5 whitespace-pre-line">{officeAddress}</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Missing Death Certificate Prompt */}
           {!analysis.hasDeathCert && (
             <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 flex flex-wrap items-center justify-between gap-3">
