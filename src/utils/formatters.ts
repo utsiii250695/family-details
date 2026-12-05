@@ -97,7 +97,7 @@ export function matchesMemberFilter(textParts: (string | number | undefined)[], 
 export function matchesPrimaryPerson(fullName: string | number | undefined, memberShortName: string): boolean {
   if (!memberShortName || memberShortName === 'All') return true;
   const cleanFull = String(fullName ?? '').trim().toLowerCase();
-  const cleanTarget = memberShortName.trim().toLowerCase();
+  const cleanTarget = String(memberShortName ?? '').trim().toLowerCase();
   if (!cleanFull || !cleanTarget) return false;
   if (cleanTarget === 'huf / family') return cleanFull.includes('huf') || cleanFull.includes('family');
   return (

@@ -152,7 +152,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
           data.Medical.find(
             (m) =>
               m.record_type === 'Blood Group' &&
-              m.member.trim().toLowerCase() === shortName.toLowerCase()
+              String(m.member ?? '').trim().toLowerCase() === shortName.toLowerCase()
           ) || null;
 
         const memberPolicies = data.Life_Insurance.filter(
@@ -210,11 +210,11 @@ export const MembersView: React.FC<MembersViewProps> = ({
           dob: meta.dob,
           lifeStatus: meta.lifeStatus,
           dateOfDeath: meta.dateOfDeath,
-          phone: contact?.phone || '',
-          email: contact?.email || '',
-          residentialAddress: meta.residentialAddress,
-          officeAddress: office.officeAddress,
-          notes: contact?.notes || '',
+          phone: String(contact?.phone ?? ''),
+          email: String(contact?.email ?? ''),
+          residentialAddress: String(meta.residentialAddress ?? ''),
+          officeAddress: String(office.officeAddress ?? ''),
+          notes: String(contact?.notes ?? ''),
           contactRecord: contact,
           bloodRecord,
           activePoliciesCount: memberPolicies.length,

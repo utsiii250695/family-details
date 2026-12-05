@@ -730,15 +730,15 @@ export function App() {
     }
 
     // Try matching an existing Family Member profile by shortName or fullName
-    const targetFull = (scanned.fullName || '').trim().toLowerCase();
-    const targetShort = (scanned.shortName || '').trim().toLowerCase();
+    const targetFull = String(scanned.fullName ?? '').trim().toLowerCase();
+    const targetShort = String(scanned.shortName ?? '').trim().toLowerCase();
     const matchedContact =
       data.Contacts.find((c) => {
         if (c.category !== 'Family Member') return false;
         const { shortName } = parseMemberOffice(c.office_address, c.name);
         return (
-          (targetFull && c.name.trim().toLowerCase() === targetFull) ||
-          (targetShort && shortName.trim().toLowerCase() === targetShort)
+          (targetFull && String(c.name ?? '').trim().toLowerCase() === targetFull) ||
+          (targetShort && String(shortName ?? '').trim().toLowerCase() === targetShort)
         );
       }) || null;
 
@@ -749,7 +749,7 @@ export function App() {
       ? data.Medical.find(
           (m) =>
             m.record_type === 'Blood Group' &&
-            m.member.trim().toLowerCase() === matchedShort.toLowerCase()
+            String(m.member ?? '').trim().toLowerCase() === String(matchedShort).toLowerCase()
         ) || null
       : null;
 

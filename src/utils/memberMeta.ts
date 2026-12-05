@@ -59,8 +59,8 @@ export function parseMemberOffice(officeField?: string, fallbackFullName?: strin
  * while keeping legacy rows clean when no office address is present.
  */
 export function serializeMemberOffice(shortName: string, officeAddress = ''): string {
-  const cleanShort = shortName.trim();
-  const cleanOffice = officeAddress.trim();
+  const cleanShort = String(shortName ?? '').trim();
+  const cleanOffice = String(officeAddress ?? '').trim();
   if (!cleanOffice) return cleanShort;
   return `${cleanShort} | Office: ${cleanOffice}`;
 }
@@ -141,15 +141,17 @@ export function serializeMemberMeta(
   residentialAddress = ''
 ): string {
   const parts: string[] = [];
-  if (relationship.trim()) parts.push(`Rel: ${relationship.trim()}`);
-  if (dob.trim()) parts.push(`DOB: ${dob.trim()}`);
-  const cleanDod = dateOfDeath.trim();
+  const cleanRel = String(relationship ?? '').trim();
+  const cleanDob = String(dob ?? '').trim();
+  if (cleanRel) parts.push(`Rel: ${cleanRel}`);
+  if (cleanDob) parts.push(`DOB: ${cleanDob}`);
+  const cleanDod = String(dateOfDeath ?? '').trim();
   const effectiveStatus: MemberLifeStatus = cleanDod ? 'Deceased' : lifeStatus;
   if (effectiveStatus === 'Deceased') {
     parts.push('Status: Deceased');
     if (cleanDod) parts.push(`DOD: ${cleanDod}`);
   }
-  const cleanAddr = residentialAddress.trim();
+  const cleanAddr = String(residentialAddress ?? '').trim();
   if (cleanAddr) {
     parts.push(`Addr: ${cleanAddr}`);
   }
@@ -177,7 +179,7 @@ export function getDeceasedMemberShortNames(contacts: ContactRecord[]): Set<stri
 const HONORIFIC_RE = /^(?:mr|mrs|ms|miss|shri|smt|late|dr|prof)\.?\s+/i;
 
 function stripHonorific(name: string): string {
-  let cleaned = name.trim();
+  let cleaned = String(name ?? '').trim();
   while (HONORIFIC_RE.test(cleaned)) {
     cleaned = cleaned.replace(HONORIFIC_RE, '').trim();
   }

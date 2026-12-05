@@ -139,48 +139,48 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
     let initResAddr = '';
     let initOffAddr = '';
     let initNotes = '';
-    let initBlood = existingBloodRecord?.dosage_or_id || '';
+    let initBlood = String(existingBloodRecord?.dosage_or_id ?? '');
 
     if (existingContact) {
       const meta = parseMemberMeta(existingContact.residence_address);
       const office = parseMemberOffice(existingContact.office_address, existingContact.name);
-      initShort = office.shortName;
-      initOffAddr = office.officeAddress;
-      initFull = existingContact.name || '';
-      initRel = meta.relationship;
-      initDob = meta.dob;
+      initShort = String(office.shortName ?? '');
+      initOffAddr = String(office.officeAddress ?? '');
+      initFull = String(existingContact.name ?? '');
+      initRel = String(meta.relationship ?? '');
+      initDob = String(meta.dob ?? '');
       initStatus = meta.lifeStatus;
-      initDod = meta.dateOfDeath;
-      initResAddr = meta.residentialAddress;
-      initPhone = existingContact.phone || '';
-      initEmail = existingContact.email || '';
-      initNotes = existingContact.notes || '';
+      initDod = String(meta.dateOfDeath ?? '');
+      initResAddr = String(meta.residentialAddress ?? '');
+      initPhone = String(existingContact.phone ?? '');
+      initEmail = String(existingContact.email ?? '');
+      initNotes = String(existingContact.notes ?? '');
     } else if (prefillShortName) {
-      initShort = prefillShortName;
-      initFull = prefillShortName;
+      initShort = String(prefillShortName);
+      initFull = String(prefillShortName);
     }
 
     // Overlay any scanned / prefilled fields (preserving existing values where scan didn't find one)
     if (prefillData) {
-      if (prefillData.fullName) initFull = prefillData.fullName;
-      if (prefillData.shortName) initShort = prefillData.shortName;
+      if (prefillData.fullName) initFull = String(prefillData.fullName);
+      if (prefillData.shortName) initShort = String(prefillData.shortName);
       else if (prefillData.fullName && !initShort) {
-        initShort = prefillData.fullName.trim().split(/\s+/)[0] || '';
+        initShort = String(prefillData.fullName).trim().split(/\s+/)[0] || '';
       }
-      if (prefillData.relationship) initRel = prefillData.relationship;
-      if (prefillData.dob) initDob = prefillData.dob;
+      if (prefillData.relationship) initRel = String(prefillData.relationship);
+      if (prefillData.dob) initDob = String(prefillData.dob);
       if (prefillData.dateOfDeath || prefillData.dateOfPassing) {
-        initDod = prefillData.dateOfDeath || prefillData.dateOfPassing || '';
+        initDod = String(prefillData.dateOfDeath || prefillData.dateOfPassing || '');
         initStatus = 'Deceased';
       } else if (prefillData.lifeStatus) {
         initStatus = prefillData.lifeStatus;
       }
-      if (prefillData.bloodGroup) initBlood = prefillData.bloodGroup;
-      if (prefillData.phone) initPhone = prefillData.phone;
-      if (prefillData.email) initEmail = prefillData.email;
-      if (prefillData.residentialAddress) initResAddr = prefillData.residentialAddress;
-      if (prefillData.officeAddress) initOffAddr = prefillData.officeAddress;
-      if (prefillData.notes) initNotes = prefillData.notes;
+      if (prefillData.bloodGroup) initBlood = String(prefillData.bloodGroup);
+      if (prefillData.phone) initPhone = String(prefillData.phone);
+      if (prefillData.email) initEmail = String(prefillData.email);
+      if (prefillData.residentialAddress) initResAddr = String(prefillData.residentialAddress);
+      if (prefillData.officeAddress) initOffAddr = String(prefillData.officeAddress);
+      if (prefillData.notes) initNotes = String(prefillData.notes);
     }
 
     setShortName(initShort);
@@ -196,13 +196,13 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
     setOfficeAddress(initOffAddr);
     setNotes(initNotes);
 
-    setPan(prefillData?.pan || '');
-    setAadhaar(prefillData?.aadhaar || '');
-    setPassportNo(prefillData?.passportNo || '');
-    setPassportIssue(prefillData?.passportIssue || '');
-    setPassportExpiry(prefillData?.passportExpiry || '');
-    setDlNo(prefillData?.dlNo || '');
-    setDlExpiry(prefillData?.dlExpiry || '');
+    setPan(String(prefillData?.pan ?? ''));
+    setAadhaar(String(prefillData?.aadhaar ?? ''));
+    setPassportNo(String(prefillData?.passportNo ?? ''));
+    setPassportIssue(String(prefillData?.passportIssue ?? ''));
+    setPassportExpiry(String(prefillData?.passportExpiry ?? ''));
+    setDlNo(String(prefillData?.dlNo ?? ''));
+    setDlExpiry(String(prefillData?.dlExpiry ?? ''));
 
     setError('');
     setConfirmDelete(false);
@@ -235,14 +235,15 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    const cleanFull = fullName.trim();
-    const cleanShort = (shortName.trim() || cleanFull.split(/\s+/)[0] || '').trim();
+    const s = (v: unknown) => String(v ?? '').trim();
+    const cleanFull = s(fullName);
+    const cleanShort = s(shortName) || cleanFull.split(/\s+/)[0] || '';
     if (!cleanFull || !cleanShort) {
       setError('Please enter the member’s full name.');
       return;
     }
 
-    const cleanDod = dateOfDeath.trim();
+    const cleanDod = s(dateOfDeath);
     const effectiveStatus: MemberLifeStatus = cleanDod ? 'Deceased' : lifeStatus;
 
     setSaving(true);
@@ -251,24 +252,24 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
         {
           shortName: cleanShort,
           fullName: cleanFull,
-          relationship,
-          dob,
+          relationship: s(relationship),
+          dob: s(dob),
           lifeStatus: effectiveStatus,
           dateOfDeath: effectiveStatus === 'Deceased' ? cleanDod : '',
           dateOfPassing: effectiveStatus === 'Deceased' ? cleanDod : '',
-          bloodGroup,
-          phone: phone.trim(),
-          email: email.trim(),
-          residentialAddress: residentialAddress.trim(),
-          officeAddress: officeAddress.trim(),
-          notes: notes.trim(),
-          pan: pan.trim().toUpperCase(),
-          aadhaar: aadhaar.trim(),
-          passportNo: passportNo.trim().toUpperCase(),
-          passportIssue,
-          passportExpiry,
-          dlNo: dlNo.trim().toUpperCase(),
-          dlExpiry,
+          bloodGroup: s(bloodGroup),
+          phone: s(phone),
+          email: s(email),
+          residentialAddress: s(residentialAddress),
+          officeAddress: s(officeAddress),
+          notes: s(notes),
+          pan: s(pan).toUpperCase(),
+          aadhaar: s(aadhaar),
+          passportNo: s(passportNo).toUpperCase(),
+          passportIssue: s(passportIssue),
+          passportExpiry: s(passportExpiry),
+          dlNo: s(dlNo).toUpperCase(),
+          dlExpiry: s(dlExpiry),
         },
         existingContact?._id,
         existingBloodRecord?._id

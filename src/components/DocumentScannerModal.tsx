@@ -234,7 +234,7 @@ export const DocumentScannerModal: React.FC<DocumentScannerModalProps> = ({
     const schema = TABLE_SCHEMAS[activeResultTarget];
     const clean: Record<string, string | number> = {};
     schema.fields.forEach((f) => {
-      const raw = (editableFields[f.key] || '').trim();
+      const raw = String(editableFields[f.key] ?? '').trim();
       if (!raw) return;
       if (f.type === 'number') {
         const n = Number(raw);
