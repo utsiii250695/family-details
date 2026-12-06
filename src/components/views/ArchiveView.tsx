@@ -33,6 +33,7 @@ const SHORT_SECTION_LABELS: Record<TableName, string> = {
   Maturity_Inflows: 'Maturity Inflows',
   Medical: 'Medicines & Medical',
   Bank_Accounts: 'Bank Accounts',
+  Properties: 'Properties',
   Lockers_Utilities: 'Lockers & Utilities',
   Jeevan_Dhara: 'Jeevan Dhara',
   Contacts: 'Contacts',
@@ -49,6 +50,7 @@ const SECTION_ORDER: TableName[] = [
   'Documents',
   'Medical',
   'Bank_Accounts',
+  'Properties',
   'Lockers_Utilities',
   'Jeevan_Dhara',
   'Wills',
@@ -194,6 +196,19 @@ function toArchivedEntry(table: TableName, rec: BaseRecord): ArchivedEntry {
         identifier: s(rec.identifier_no),
         date: '',
         amount: null,
+        reason,
+        notes,
+      };
+    case 'Properties':
+      return {
+        table,
+        record: rec,
+        title: s(rec.property_name) || 'Property',
+        subtitle: [s(rec.property_type), s(rec.society_name)].filter(Boolean).join(' · '),
+        member: s(rec.owners),
+        identifier: s(rec.share_cert_no) ? `SC: ${s(rec.share_cert_no)}` : s(rec.bmc_property_tax_no),
+        date: s(rec.purchase_date),
+        amount: toNum(rec.estimated_value || rec.purchase_value) || null,
         reason,
         notes,
       };

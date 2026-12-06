@@ -10,6 +10,7 @@ export type TableName =
   | 'Premium_Provisions'
   | 'Maturity_Inflows'
   | 'Lockers_Utilities'
+  | 'Properties'
   | 'Wills'
   | 'Alerts';
 
@@ -176,6 +177,34 @@ export interface LockerUtilityRecord extends BaseRecord {
   contents_or_notes: string;
 }
 
+export interface PropertyRecord extends BaseRecord {
+  property_name: string;
+  property_type: string;
+  status: string;
+  ownership_nature: string;
+  owners: string;
+  society_nominee: string;
+  society_name: string;
+  share_cert_no: string;
+  distinctive_nos: string;
+  address: string;
+  area_sqft: string;
+  cts_survey_no: string;
+  registration_no: string;
+  index2_no: string;
+  rera_oc_cc: string;
+  bmc_property_tax_no: string;
+  maintenance_parking: string;
+  utility_refs: string;
+  purchase_date: string;
+  purchase_value: number | string;
+  estimated_value: number | string;
+  loan_mortgage: string;
+  society_contact: string;
+  original_docs_held: string;
+  notes: string;
+}
+
 export interface WillRecord extends BaseRecord {
   testator: string;
   will_date: string;
@@ -215,6 +244,7 @@ export interface VaultData {
   Premium_Provisions: PremiumProvisionRecord[];
   Maturity_Inflows: MaturityInflowRecord[];
   Lockers_Utilities: LockerUtilityRecord[];
+  Properties: PropertyRecord[];
   Wills: WillRecord[];
   Alerts: AlertRecord[];
 }
@@ -231,6 +261,7 @@ export const EMPTY_VAULT_DATA: VaultData = {
   Premium_Provisions: [],
   Maturity_Inflows: [],
   Lockers_Utilities: [],
+  Properties: [],
   Wills: [],
   Alerts: [],
 };
@@ -439,6 +470,37 @@ export const TABLE_SCHEMAS: Record<TableName, { title: string; singular: string;
       { key: 'contents_or_notes', label: 'Contents / Notes', type: 'textarea', fullWidth: true },
     ],
   },
+  Properties: {
+    title: 'Real Estate & Properties (Mumbai)',
+    singular: 'Property',
+    fields: [
+      { key: 'property_name', label: 'Property / Flat & Building Name', type: 'text', required: true, placeholder: 'e.g., Flat 402, Sea View CHS, Bandra West', fullWidth: true },
+      { key: 'property_type', label: 'Property Type', type: 'select', required: true, options: ['Residential Flat (CHS)', 'Commercial Office / Gala', 'Shop / Showroom', 'Bungalow / Plot', 'Under Redevelopment', 'Pagdi / Tenancy', 'Weekend / Agricultural Plot', 'Other'] },
+      { key: 'status', label: 'Occupancy / Status', type: 'select', required: true, options: ['Self-Occupied', 'Rented / Leased', 'Vacant', 'Under Redevelopment', 'Under Construction', 'Sold', 'Archived'] },
+      { key: 'ownership_nature', label: 'Tenure / Land Nature', type: 'select', options: ['Co-op Housing Society (Conveyed)', 'Deemed Conveyance CHS', 'Collector / Leasehold Land', 'MHADA', 'CIDCO / MMRDA', 'Pagdi / Old Tenancy', 'Freehold / Independent', 'Builder Agreement (Pre-CHS)', 'Other'] },
+      { key: 'area_sqft', label: 'Area (RERA Carpet / Built-Up sq.ft.)', type: 'text', placeholder: 'e.g., 980 sq.ft. Carpet / 1,180 Built-Up' },
+      { key: 'owners', label: 'Registered Owner(s) & Share %', type: 'text', required: true, placeholder: 'e.g., Mehul (50%), Rachana (50%)' },
+      { key: 'society_nominee', label: 'CHS Nominee(s) (Form 14)', type: 'text', placeholder: 'Nominee name(s) registered with Society' },
+      { key: 'society_name', label: 'Co-op Housing Society (CHS) Name & Reg. No.', type: 'text', placeholder: 'e.g., Sea View CHS Ltd. (BOM/HSG/12345)', fullWidth: true },
+      { key: 'share_cert_no', label: 'Share Certificate Number', type: 'text', placeholder: 'e.g., SC-042' },
+      { key: 'distinctive_nos', label: 'Distinctive Share Nos. & Count', type: 'text', placeholder: 'e.g., 5 Shares: 0021 to 0025 (@ ₹50)' },
+      { key: 'address', label: 'Full Mumbai Address (Flat, Wing, Floor, Locality, PIN)', type: 'textarea', fullWidth: true, placeholder: 'Flat No., Wing, Floor, Building/CHS, Road, Suburb, Mumbai 400XXX' },
+      { key: 'cts_survey_no', label: 'CTS / C.S. No., Village, Taluka & BMC Ward', type: 'text', placeholder: 'e.g., CTS 412/B, Village Bandra, H-West Ward', fullWidth: true },
+      { key: 'registration_no', label: 'Agreement Registration No. & SRO', type: 'text', placeholder: 'e.g., BDR-1/4567/2018' },
+      { key: 'index2_no', label: 'Index II / Stamp Duty Reference', type: 'text', placeholder: 'Sub-Registrar Office, Stamp Duty Paid, Index II Ref' },
+      { key: 'rera_oc_cc', label: 'MahaRERA / OC / CC / Conveyance Status', type: 'text', placeholder: 'e.g., Full OC Received · Conveyance Deed Executed', fullWidth: true },
+      { key: 'bmc_property_tax_no', label: 'BMC Property Tax SAC No.', type: 'text', placeholder: '15-digit BMC SAC Number' },
+      { key: 'maintenance_parking', label: 'Monthly Maintenance & Parking Slot(s)', type: 'text', placeholder: 'e.g., ₹8,500/mo · Stilt Parking #14' },
+      { key: 'utility_refs', label: 'Electricity (BEST/Adani/Tata) & MGL Gas No.', type: 'text', placeholder: 'CA No. & MGL BP No.', fullWidth: true },
+      { key: 'purchase_date', label: 'Purchase / Agreement Date', type: 'date' },
+      { key: 'purchase_value', label: 'Purchase / Agreement Value (₹)', type: 'number' },
+      { key: 'estimated_value', label: 'Estimated Market Value (₹)', type: 'number' },
+      { key: 'loan_mortgage', label: 'Home Loan / Mortgage / Title Docs Custody', type: 'text', placeholder: 'e.g., Loan-Free · Originals in HDFC Locker #42' },
+      { key: 'society_contact', label: 'Society Office / Secretary / Manager Contact', type: 'text', placeholder: 'Name, Phone & Email', fullWidth: true },
+      { key: 'original_docs_held', label: 'Original Documents Held / Custody Checklist', type: 'textarea', fullWidth: true, placeholder: 'Share Certificate, Registered Sale Agreement, Index II, Chain of Agreements, OC, Possession Letter, Nomination Form 14, NOC' },
+      { key: 'notes', label: 'Redevelopment / Tenant (Leave & License) / Notes', type: 'textarea', fullWidth: true, placeholder: 'L&L Reg No., Deposit, Expiry, Redevelopment DA/PAAA terms, etc.' },
+    ],
+  },
   Wills: {
     title: 'Wills & Estate Planning',
     singular: 'Will Record',
@@ -466,7 +528,7 @@ export const TABLE_SCHEMAS: Record<TableName, { title: string; singular: string;
       { key: 'category', label: 'Category', type: 'text', required: true },
       { key: 'title', label: 'Title', type: 'text', required: true, fullWidth: true },
       { key: 'description', label: 'Description', type: 'textarea', required: true, fullWidth: true },
-      { key: 'related_section', label: 'Related Section', type: 'select', options: ['Documents', 'Life_Insurance', 'Mediclaim', 'Fixed_Deposits', 'Bank_Accounts', 'Wills', 'Contacts', 'Lockers_Utilities'] },
+      { key: 'related_section', label: 'Related Section', type: 'select', options: ['Documents', 'Life_Insurance', 'Mediclaim', 'Fixed_Deposits', 'Bank_Accounts', 'Properties', 'Wills', 'Contacts', 'Lockers_Utilities'] },
       { key: 'status', label: 'Status', type: 'select', required: true, options: ['Open', 'In Progress', 'Resolved', 'Archived'] },
       { key: 'created_date', label: 'Date Flagged', type: 'date' },
       { key: 'resolution_notes', label: 'Resolution Notes', type: 'textarea', fullWidth: true },

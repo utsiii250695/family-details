@@ -17,7 +17,7 @@ interface RecordModalProps {
   onScanForTable?: (table: TableName, currentValues: Record<string, string>) => void;
 }
 
-const MEMBER_FIELD_KEYS = new Set(['member', 'holder', 'nominee', 'holders', 'testator', 'first_nominee', 'second_nominee']);
+const MEMBER_FIELD_KEYS = new Set(['member', 'holder', 'nominee', 'holders', 'owners', 'society_nominee', 'testator', 'first_nominee', 'second_nominee']);
 
 export const RecordModal: React.FC<RecordModalProps> = ({
   isOpen,

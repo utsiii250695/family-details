@@ -298,6 +298,9 @@ export function filterVaultDataForLiving(
     Lockers_Utilities: data.Lockers_Utilities.filter(
       (l) => !isRecordSolelyDeceased([l.holders], deceasedShortNames)
     ),
+    Properties: data.Properties.filter(
+      (p) => !isRecordSolelyDeceased([p.owners], deceasedShortNames)
+    ),
     Wills: data.Wills.filter(
       (w) => !isRecordSolelyDeceased([w.testator], deceasedShortNames)
     ),

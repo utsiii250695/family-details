@@ -16,6 +16,7 @@ const STATUS_ARCHIVE_VALUES: Partial<Record<TableName, Set<string>>> = {
   Mediclaim: new Set(['lapsed', 'expired', 'closed', 'archived', 'replaced']),
   Documents: new Set(['expired', 'surrendered / cancelled', 'archived', 'closed']),
   Medical: new Set(['discontinued', 'archived', 'closed']),
+  Properties: new Set(['sold', 'archived', 'closed']),
   Alerts: new Set(['archived']),
 };
 

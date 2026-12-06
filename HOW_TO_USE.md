@@ -118,7 +118,17 @@ To keep main tabs focused strictly on **active** records, historical items are a
 
 ---
 
-## 6. Privacy Masking & Shortcuts
+## 6. Properties (Mumbai Real Estate & CHS Records)
+
+Open **Properties** under **Wealth & Policies** to track residential flats, commercial offices/galas, shops, bungalows, or redevelopment properties with all Mumbai-specific fields:
+- **Co-op Housing Society (CHS):** Society Name & Registration No., **Share Certificate No.**, **Distinctive Share Nos.**, **Form 14 Nominee** (flags missing nominations), Monthly Maintenance & Parking Slot(s), and Society Office contact.
+- **Mumbai Land, Tax & Legal Records:** **CTS / C.S. No., Village & BMC Ward**, **BMC Property Tax SAC No.** (15-digit), **Agreement Registration No. & SRO**, **Index II / Stamp Duty Ref**, **MahaRERA / OC / CC / Conveyance status**, Electricity (BEST/Adani/Tata) & MGL Gas references, Valuation & Purchase cost, Loan/Title Deed Custody, Original Documents checklist, and Redevelopment / Leave & License notes.
+- **PDF/JPG Scanning:** Click **Scan Property PDF / JPG** to extract details from Share Certificates, Index II, Sale Agreements, or BMC Property Tax bills.
+- **Archive Support:** Marking a property as `Sold` or `Archived` moves it cleanly into **Archive Data**.
+
+---
+
+## 7. Privacy Masking & Shortcuts
 
 - **Search anywhere:** Press `⌘K` (Mac) or `Ctrl+K` (Windows) to jump to the global search bar.
 - **Mask sensitive values:** Click **Visible / Masked** in the top bar to hide account numbers, IDs, and financial figures. Revealing masked values requires re-entering your vault password.

@@ -7,6 +7,7 @@ import {
   LayoutGrid,
   PiggyBank,
   Landmark,
+  Building2,
   FileBadge2,
   KeyRound,
   PhoneCall,
@@ -40,6 +41,7 @@ const PRIMARY_TABS: { id: NavTab; label: string; icon: React.ComponentType<{ cla
 const MORE_TABS: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }>; color: string }[] = [
   { id: 'fds', label: 'Fixed Deposits', icon: PiggyBank, color: 'bg-emerald-50 text-emerald-700' },
   { id: 'banking', label: 'Banking & PPF', icon: Landmark, color: 'bg-sky-50 text-sky-700' },
+  { id: 'properties', label: 'Properties', icon: Building2, color: 'bg-indigo-50 text-indigo-700' },
   { id: 'documents', label: 'IDs & Cards', icon: FileBadge2, color: 'bg-violet-50 text-violet-700' },
   { id: 'lockers', label: 'Lockers & Gas', icon: KeyRound, color: 'bg-amber-50 text-amber-700' },
   { id: 'contacts', label: 'Contacts', icon: PhoneCall, color: 'bg-teal-50 text-teal-700' },

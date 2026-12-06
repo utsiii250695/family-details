@@ -488,6 +488,15 @@ function autoDetectTarget(text: string, fileName = ''): { target: ScanTarget; su
     return { target: 'Wills', subType: 'Will Record' };
   }
 
+  // 6b. Mumbai Property / Share Certificate / Index II / BMC Property Tax / Sale Deed
+  if (
+    /share\s*certificate|co[\s-]?op(?:erative)?\s*housing\s*society|\bchs\b|index\s*(?:ii|2)\b|brihanmumbai|\bbmc\b[\s\S]{0,60}property\s*tax|sac\s*no\.?|distinctive\s*no|maharera|conveyance\s*deed|agreement\s*for\s*sale|leave\s*and\s*licen[cs]e|cts\s*no\.?/.test(
+      low
+    )
+  ) {
+    return { target: 'Properties', subType: 'Property / Share Certificate' };
+  }
+
   // 7. Mediclaim / Health Insurance (check before Life Insurance)
   if (
     /mediclaim|health\s*insurance|health\s*policy|family\s*floater|super\s*top[\s-]?up|star\s*health|hdfc\s*ergo|icici\s*lombard|niva\s*bupa|care\s*health|medi\s*assist|vidal\s*health|sum\s*insured/.test(
@@ -948,6 +957,60 @@ export function parseExtractedDocumentText(
       office_address: memberPrefill.officeAddress || '',
       residence_address: memberPrefill.residentialAddress || '',
       notes: '',
+    };
+  } else if (target === 'Properties') {
+    detectedLabel = 'Mumbai Property / CHS Document';
+    const shareCertNo =
+      matchLabeledValue(text, ['share\\s*certificate\\s*(?:no\\.?|number)', 'certificate\\s*(?:no\\.?|number)'])
+        .match(/[A-Z0-9/-]{1,20}/i)?.[0] || '';
+    const distinctiveNos = matchLabeledValue(text, ['distinctive\\s*(?:no\\.?s?|numbers?)', 'from\\s*no\\.?']);
+    const societyName = matchLabeledValue(text, ['society\\s*name', 'name\\s*of\\s*(?:the\\s*)?society', 'co[\\s-]?op(?:erative)?\\s*housing\\s*society']);
+    const bmcSac =
+      matchLabeledValue(text, ['sac\\s*(?:no\\.?|number)', 'property\\s*account\\s*(?:no\\.?|number)', 'assessment\\s*no\\.?'])
+        .match(/[A-Z0-9/-]{6,22}/i)?.[0] || '';
+    const ctsNo = matchLabeledValue(text, ['c\\.?t\\.?s\\.?\\s*(?:no\\.?|number)', 'c\\.?s\\.?\\s*(?:no\\.?|number)', 'survey\\s*(?:no\\.?|number)']);
+    const regNo = matchLabeledValue(text, ['registration\\s*(?:no\\.?|number)', 'document\\s*(?:no\\.?|number)', 'doc\\.?\\s*no\\.?']);
+    const index2 = matchLabeledValue(text, ['index\\s*(?:ii|2)', 'sub[\\s-]?registrar']);
+    const areaSqft = matchLabeledValue(text, ['carpet\\s*area', 'built[\\s-]?up\\s*area', 'area']);
+    const reraNo = text.toUpperCase().match(/\bP5[12]\d{9}\b/)?.[0] || '';
+    const purchaseVal = parseIndianAmount(
+      matchLabeledValue(text, ['consideration', 'agreement\\s*value', 'market\\s*value', 'purchase\\s*price'])
+    );
+    const purchaseDate = normalizeDateToISO(
+      matchLabeledValue(text, ['date\\s*of\\s*registration', 'date\\s*of\\s*agreement', 'dated', 'date\\s*of\\s*issue'])
+    );
+    const nominee = cleanExtractedName(matchLabeledValue(text, ['nominee(?:\\s*name)?']));
+    const flatNo = matchLabeledValue(text, ['flat\\s*(?:no\\.?|number)', 'unit\\s*(?:no\\.?|number)', 'office\\s*(?:no\\.?|number)']);
+
+    fields = {
+      property_name: [flatNo ? `Flat ${flatNo}` : '', societyName].filter(Boolean).join(', '),
+      property_type: /office|commercial|gala/i.test(text)
+        ? 'Commercial Office / Gala'
+        : /shop|showroom/i.test(text)
+        ? 'Shop / Showroom'
+        : 'Residential Flat (CHS)',
+      status: 'Self-Occupied',
+      ownership_nature: /deemed\s*conveyance/i.test(text)
+        ? 'Deemed Conveyance CHS'
+        : /mhada/i.test(text)
+        ? 'MHADA'
+        : /collector|leasehold/i.test(text)
+        ? 'Collector / Leasehold Land'
+        : 'Co-op Housing Society (Conveyed)',
+      owners: memberPrefill.fullName || '',
+      society_nominee: nominee,
+      society_name: societyName,
+      share_cert_no: shareCertNo,
+      distinctive_nos: distinctiveNos,
+      address: memberPrefill.residentialAddress || '',
+      area_sqft: areaSqft,
+      cts_survey_no: ctsNo,
+      registration_no: regNo,
+      index2_no: index2,
+      rera_oc_cc: reraNo ? `MahaRERA: ${reraNo}` : '',
+      bmc_property_tax_no: bmcSac,
+      purchase_date: purchaseDate,
+      purchase_value: purchaseVal,
     };
   } else if (target === 'Wills') {
     detectedLabel = 'Will / Estate Document';

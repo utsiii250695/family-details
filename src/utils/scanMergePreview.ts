@@ -139,6 +139,11 @@ export function formatRecordSummary(table: TableName, rec: Record<string, unknow
       push(rec.identifier_no);
       push(rec.location_or_property);
       break;
+    case 'Properties':
+      push(rec.property_name);
+      push(rec.share_cert_no ? `SC: ${asStr(rec.share_cert_no)}` : '');
+      push(rec.owners);
+      break;
     case 'Contacts':
       push(rec.category);
       push(rec.name);
@@ -180,6 +185,7 @@ export function getPreviewColumnsForTable(table: TableName): { key: string; labe
     Bank_Accounts: ['category', 'bank_name', 'account_no', 'holders', 'nominee'],
     Medical: ['record_type', 'member', 'name', 'dosage_or_id', 'status'],
     Lockers_Utilities: ['item_type', 'provider', 'identifier_no', 'holders', 'location_or_property'],
+    Properties: ['property_name', 'property_type', 'owners', 'share_cert_no', 'bmc_property_tax_no', 'status'],
     Contacts: ['category', 'name', 'phone', 'email'],
     Wills: ['testator', 'will_date', 'execution_status', 'executors'],
     Premium_Provisions: ['fy_group', 'bank_or_source', 'holder', 'target_month', 'amount'],
@@ -207,6 +213,8 @@ export function getMemberFieldKeyForTable(table: TableName): string | null {
     case 'Bank_Accounts':
     case 'Lockers_Utilities':
       return 'holders';
+    case 'Properties':
+      return 'owners';
     case 'Mediclaim':
       return 'members_cover';
     case 'Wills':
@@ -264,6 +272,7 @@ export function findMatchingRecords(
       Fixed_Deposits: ['account_no'],
       Bank_Accounts: ['account_no'],
       Lockers_Utilities: ['identifier_no'],
+      Properties: ['share_cert_no', 'bmc_property_tax_no', 'registration_no'],
       Contacts: ['phone', 'email'],
       Medical: ['dosage_or_id'],
       Wills: [],
@@ -358,6 +367,14 @@ export function findMatchingRecords(
         if (sameType && sameProv) {
           score = 70;
           reason = `Same type & provider`;
+        }
+      } else if (table === 'Properties') {
+        if (normToken(incoming.property_name) && normToken(incoming.property_name) === normToken(row.property_name)) {
+          score = 85;
+          reason = `Matched property name`;
+        } else if (normToken(incoming.society_name) && normToken(incoming.society_name) === normToken(row.society_name)) {
+          score = 65;
+          reason = `Same society name`;
         }
       }
     }

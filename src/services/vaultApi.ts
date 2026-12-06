@@ -1,4 +1,11 @@
-import { BaseRecord, EMPTY_VAULT_DATA, TableName, VaultData } from '../types/vault';
+import { BaseRecord, TableName, VaultData } from '../types/vault';
+import {
+  PROPERTY_FALLBACK_ID_PREFIX,
+  deserializeFallbackRowToProperty,
+  hydratePropertiesVaultData,
+  isFallbackPropertyLockerRow,
+  serializePropertyToFallbackRow,
+} from '../utils/propertyStorage';
 
 export interface AuthResult {
   ok: boolean;
@@ -64,10 +71,11 @@ async function postToGas<T>(apiUrl: string, payload: Record<string, unknown>): P
 }
 
 export function normalizeVaultData(raw?: Partial<VaultData>): VaultData {
-  return {
-    ...EMPTY_VAULT_DATA,
-    ...(raw || {}),
-  };
+  return hydratePropertiesVaultData(raw);
+}
+
+function isUnsupportedPropertiesTableError(error?: string): boolean {
+  return Boolean(error && /invalid table:\s*properties/i.test(error));
 }
 
 export async function verifyAndPing(apiUrl: string, password: string): Promise<AuthResult> {
@@ -88,7 +96,23 @@ export async function addRecord(
   table: TableName,
   row: Record<string, unknown>
 ): Promise<MutateResult> {
-  return postToGas<MutateResult>(apiUrl, { action: 'addRow', password, table, row });
+  const res = await postToGas<MutateResult>(apiUrl, { action: 'addRow', password, table, row });
+  if (!res.ok && table === 'Properties' && isUnsupportedPropertiesTableError(res.error)) {
+    const fbId = `${PROPERTY_FALLBACK_ID_PREFIX}${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+    const fbRow = serializePropertyToFallbackRow(row, fbId);
+    const fbRes = await postToGas<MutateResult>(apiUrl, {
+      action: 'addRow',
+      password,
+      table: 'Lockers_Utilities',
+      row: fbRow,
+    });
+    if (fbRes.ok && fbRes.row) {
+      const prop = deserializeFallbackRowToProperty(fbRes.row);
+      return { ...fbRes, row: prop || fbRes.row };
+    }
+    return fbRes;
+  }
+  return res;
 }
 
 export async function updateRecord(
@@ -98,7 +122,38 @@ export async function updateRecord(
   id: string,
   row: Record<string, unknown>
 ): Promise<MutateResult> {
-  return postToGas<MutateResult>(apiUrl, { action: 'updateRow', password, table, id, row });
+  if (table === 'Properties' && id.startsWith(PROPERTY_FALLBACK_ID_PREFIX)) {
+    const fbRow = serializePropertyToFallbackRow(row, id);
+    const fbRes = await postToGas<MutateResult>(apiUrl, {
+      action: 'updateRow',
+      password,
+      table: 'Lockers_Utilities',
+      id,
+      row: fbRow,
+    });
+    if (fbRes.ok && fbRes.row) {
+      const prop = deserializeFallbackRowToProperty(fbRes.row);
+      return { ...fbRes, row: prop || fbRes.row };
+    }
+    return fbRes;
+  }
+  const res = await postToGas<MutateResult>(apiUrl, { action: 'updateRow', password, table, id, row });
+  if (!res.ok && table === 'Properties' && isUnsupportedPropertiesTableError(res.error)) {
+    const fbRow = serializePropertyToFallbackRow(row, id);
+    const fbRes = await postToGas<MutateResult>(apiUrl, {
+      action: 'updateRow',
+      password,
+      table: 'Lockers_Utilities',
+      id,
+      row: fbRow,
+    });
+    if (fbRes.ok && fbRes.row) {
+      const prop = deserializeFallbackRowToProperty(fbRes.row);
+      return { ...fbRes, row: prop || fbRes.row };
+    }
+    return fbRes;
+  }
+  return res;
 }
 
 export async function deleteRecord(
@@ -107,7 +162,24 @@ export async function deleteRecord(
   table: TableName,
   id: string
 ): Promise<MutateResult> {
-  return postToGas<MutateResult>(apiUrl, { action: 'deleteRow', password, table, id });
+  if (table === 'Properties' && id.startsWith(PROPERTY_FALLBACK_ID_PREFIX)) {
+    return postToGas<MutateResult>(apiUrl, {
+      action: 'deleteRow',
+      password,
+      table: 'Lockers_Utilities',
+      id,
+    });
+  }
+  const res = await postToGas<MutateResult>(apiUrl, { action: 'deleteRow', password, table, id });
+  if (!res.ok && table === 'Properties' && isUnsupportedPropertiesTableError(res.error)) {
+    return postToGas<MutateResult>(apiUrl, {
+      action: 'deleteRow',
+      password,
+      table: 'Lockers_Utilities',
+      id,
+    });
+  }
+  return res;
 }
 
 export async function bulkSeedSheet(
@@ -129,10 +201,9 @@ export async function bulkSeedSheet(
 }
 
 /**
- * Replaces all rows in a SINGLE table atomically without affecting the other 12 tabs.
+ * Replaces all rows in a SINGLE table atomically without affecting the other tabs.
  * Uses the `replaceTable` Apps Script action when available, and seamlessly falls back
- * to fetching the latest full snapshot + replacing only the target table via `bulkSeed`
- * for already-deployed Apps Script instances.
+ * for already-deployed Apps Script instances (including Properties fallback storage).
  */
 export async function replaceTableRecords(
   apiUrl: string,
@@ -151,14 +222,47 @@ export async function replaceTableRecords(
     return direct;
   }
 
-  // Backward-compatible fallback for Apps Script deployments without `replaceTable`
-  if (direct.error && direct.error.includes('UNKNOWN_ACTION')) {
-    const latest = await fetchAllData(apiUrl, password);
-    if (!latest.ok || !latest.data) {
-      return { ok: false, error: latest.error || 'Unable to fetch latest sheet snapshot before replacing.' };
+  // Backward-compatible fallback for Apps Script deployments without `replaceTable` or `Properties` tab
+  if (
+    direct.error &&
+    (direct.error.includes('UNKNOWN_ACTION') || isUnsupportedPropertiesTableError(direct.error))
+  ) {
+    const rawLatest = await postToGas<FetchAllResult>(apiUrl, { action: 'getAll', password });
+    if (!rawLatest.ok || !rawLatest.data) {
+      return { ok: false, error: rawLatest.error || 'Unable to fetch latest sheet snapshot before replacing.' };
     }
+
+    const rawLockers = Array.isArray(rawLatest.data.Lockers_Utilities)
+      ? rawLatest.data.Lockers_Utilities
+      : [];
+
+    if (table === 'Properties') {
+      const nonPropertyLockers = rawLockers.filter((r) => !isFallbackPropertyLockerRow(r));
+      const serializedProps = rows.map((r, idx) => {
+        const id =
+          typeof r._id === 'string' && r._id.startsWith(PROPERTY_FALLBACK_ID_PREFIX)
+            ? r._id
+            : `${PROPERTY_FALLBACK_ID_PREFIX}${Date.now()}_${idx}_${Math.floor(Math.random() * 10000)}`;
+        return serializePropertyToFallbackRow(r, id);
+      });
+      const mergedData: VaultData = {
+        ...rawLatest.data,
+        Lockers_Utilities: [...nonPropertyLockers, ...(serializedProps as BaseRecord[])] as VaultData['Lockers_Utilities'],
+      };
+      return bulkSeedSheet(apiUrl, password, mergedData, true);
+    }
+
+    if (table === 'Lockers_Utilities') {
+      const preservedFallbackProps = rawLockers.filter((r) => isFallbackPropertyLockerRow(r));
+      const mergedData: VaultData = {
+        ...rawLatest.data,
+        Lockers_Utilities: [...preservedFallbackProps, ...(rows as BaseRecord[])] as VaultData['Lockers_Utilities'],
+      };
+      return bulkSeedSheet(apiUrl, password, mergedData, true);
+    }
+
     const mergedData: VaultData = {
-      ...latest.data,
+      ...rawLatest.data,
       [table]: rows as BaseRecord[],
     };
     return bulkSeedSheet(apiUrl, password, mergedData, true);

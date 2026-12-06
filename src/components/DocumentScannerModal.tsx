@@ -152,6 +152,7 @@ const TARGET_OPTIONS: { value: ScanTarget | 'auto'; label: string }[] = [
   { value: 'Maturity_Inflows', label: 'Policy Maturity Inflow' },
   { value: 'Medical', label: 'Medical Record / Prescription / Blood Group' },
   { value: 'Lockers_Utilities', label: 'Bank Locker / Utility Bill' },
+  { value: 'Properties', label: 'Property / Share Certificate / Index II / BMC Tax (Mumbai)' },
   { value: 'Contacts', label: 'Contact / Visiting Card' },
   { value: 'Wills', label: 'Will / Estate Document' },
   { value: 'Alerts', label: 'Alert / Audit Action Item' },

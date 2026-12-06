@@ -18,6 +18,7 @@ const SECTION_TO_TAB: Record<string, NavTab> = {
   Mediclaim: 'health',
   Fixed_Deposits: 'fds',
   Bank_Accounts: 'banking',
+  Properties: 'properties',
   Wills: 'wills',
   Contacts: 'contacts',
   Lockers_Utilities: 'lockers',

@@ -79,6 +79,14 @@ const SHEET_SCHEMAS = {
     '_id', 'item_type', 'provider', 'location_or_property', 'identifier_no',
     'holders', 'key_or_code', 'renewal_month', 'nominee', 'contents_or_notes'
   ],
+  Properties: [
+    '_id', 'property_name', 'property_type', 'status', 'ownership_nature',
+    'owners', 'society_nominee', 'society_name', 'share_cert_no', 'distinctive_nos',
+    'address', 'area_sqft', 'cts_survey_no', 'registration_no', 'index2_no',
+    'rera_oc_cc', 'bmc_property_tax_no', 'maintenance_parking', 'utility_refs',
+    'purchase_date', 'purchase_value', 'estimated_value', 'loan_mortgage',
+    'society_contact', 'original_docs_held', 'notes'
+  ],
   Wills: [
     '_id', 'testator', 'will_date', 'age_stated', 'residence',
     'execution_status', 'family_listed', 'immovable_assets', 'movable_assets',

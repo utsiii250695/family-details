@@ -67,6 +67,7 @@ import {
   LockersUtilitiesView,
 } from './components/views/DocumentsContactsView';
 import { WillsView } from './components/views/WillsView';
+import { PropertiesView } from './components/views/PropertiesView';
 import { AlertsView } from './components/views/AlertsView';
 import { SyncSetupView } from './components/views/SyncSetupView';
 import { ArchiveView } from './components/views/ArchiveView';
@@ -157,6 +158,7 @@ const TAB_TITLES: Record<NavTab, { title: string; subtitle: string }> = {
   insurance: { title: 'Life Insurance & Premium Schedule', subtitle: 'Active policies, monthly matrix, 10-yr YoY, inflows & Jeevan Dhara' },
   fds: { title: 'Fixed Deposits', subtitle: 'Active Fixed Deposits sorted ascending by maturity date' },
   banking: { title: 'Banking, PPF, Demat & EPF', subtitle: 'Savings, OD, PPF, Post Office NSS, Trading/Demat & UANs' },
+  properties: { title: 'Properties (Mumbai)', subtitle: 'CHS Share Certificates, Distinctive Nos., Form 14 Nominees, CTS/Ward, BMC SAC & Registration' },
   health: { title: 'Mediclaim, Cards & Daily Medicines', subtitle: 'Health policies, blood groups, hospital IDs & prescriptions' },
   documents: { title: 'Identity Documents & Cards', subtitle: 'Passports, DL, PAN, Aadhaar, Credit/Debit Cards & memberships' },
   lockers: { title: 'Bank Lockers & Home Utilities', subtitle: 'Bank lockers, electricity & piped gas utility accounts' },
@@ -179,6 +181,7 @@ const TABLE_TO_NAV_TAB: Record<TableName, NavTab> = {
   Premium_Provisions: 'fds',
   Maturity_Inflows: 'insurance',
   Lockers_Utilities: 'lockers',
+  Properties: 'properties',
   Wills: 'wills',
   Alerts: 'alerts',
 };
@@ -828,8 +831,10 @@ export function App() {
       `${table.toLowerCase().slice(0, 4)}_${Date.now()}_${idx}_${Math.floor(Math.random() * 10000)}`;
 
     if (saveMode === 'append_rows') {
-      if (records.length === 1) {
-        await handleSaveRecord(table, records[0]);
+      if (records.length === 1 || table === 'Properties') {
+        for (const rec of records) {
+          await handleSaveRecord(table, rec);
+        }
         return;
       }
       const rowsWithIds = records.map((r, idx) => ({ ...r, _id: makeId(idx) }));
@@ -1136,7 +1141,7 @@ export function App() {
           </div>
 
           {/* Family Member Filter Pills */}
-          {['insurance', 'fds', 'banking', 'health', 'documents', 'wills', 'archive'].includes(activeTab) && (
+          {['insurance', 'fds', 'banking', 'properties', 'health', 'documents', 'wills', 'archive'].includes(activeTab) && (
             <div className="flex items-center gap-1.5 mt-3 pt-2.5 border-t border-slate-100 overflow-x-auto">
               <span className="text-[11px] font-semibold text-slate-400 mr-1 shrink-0">Member:</span>
               {dynamicMembers.map((m) => (
@@ -1241,6 +1246,19 @@ export function App() {
               privacyMode={privacyMode}
               onAdd={openAddModal}
               onEdit={openEditModal}
+              onOpenArchive={handleOpenArchive}
+            />
+          )}
+          {activeTab === 'properties' && (
+            <PropertiesView
+              properties={visibleData.Properties}
+              archivedCount={archivedCounts.Properties}
+              memberFilter={memberFilter}
+              searchQuery={searchQuery}
+              privacyMode={privacyMode}
+              onAdd={openAddModal}
+              onEdit={openEditModal}
+              onScanProperty={() => openScanner('Properties')}
               onOpenArchive={handleOpenArchive}
             />
           )}

@@ -23,6 +23,7 @@ import {
   ArrowUpRight,
   Landmark,
   HeartPulse,
+  Building2,
 } from 'lucide-react';
 import { VaultData } from '../../types/vault';
 import { MONTHS, computeYoYSchedule, formatDate, formatINR, toNum } from '../../utils/formatters';
@@ -211,7 +212,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ data, privacyMode, o
       </div>
 
       {/* Quick Counts Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <button
           onClick={() => onNavigate('banking')}
           className="flex items-center gap-3 p-3.5 bg-white rounded-xl border border-slate-200/80 hover:border-indigo-300 text-left cursor-pointer"
@@ -220,6 +221,18 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ data, privacyMode, o
           <div>
             <div className="text-xs text-slate-500">Bank / PPF / Demat</div>
             <div className="text-sm font-bold text-slate-800">{data.Bank_Accounts.length} Accounts</div>
+          </div>
+        </button>
+        <button
+          onClick={() => onNavigate('properties')}
+          className="flex items-center gap-3 p-3.5 bg-white rounded-xl border border-slate-200/80 hover:border-indigo-300 text-left cursor-pointer"
+        >
+          <Building2 className="w-4 h-4 text-indigo-600 shrink-0" />
+          <div>
+            <div className="text-xs text-slate-500">Properties</div>
+            <div className="text-sm font-bold text-slate-800">
+              {data.Properties.length} {data.Properties.length === 1 ? 'Property' : 'Properties'}
+            </div>
           </div>
         </button>
         <button

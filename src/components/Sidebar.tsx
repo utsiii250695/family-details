@@ -5,6 +5,7 @@ import {
   Shield,
   PiggyBank,
   Landmark,
+  Building2,
   HeartPulse,
   FileBadge2,
   KeyRound,
@@ -26,6 +27,7 @@ export type NavTab =
   | 'insurance'
   | 'fds'
   | 'banking'
+  | 'properties'
   | 'health'
   | 'documents'
   | 'lockers'
@@ -65,6 +67,7 @@ const NAV_GROUPS: {
       { id: 'insurance', label: 'Life Insurance & YoY', icon: Shield },
       { id: 'fds', label: 'Fixed Deposits', icon: PiggyBank },
       { id: 'banking', label: 'Banking, PPF & Demat', icon: Landmark },
+      { id: 'properties', label: 'Properties', icon: Building2 },
     ],
   },
   {
