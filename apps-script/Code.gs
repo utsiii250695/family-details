@@ -195,6 +195,17 @@ function doPost(e) {
         });
       }
 
+      if (action === 'replaceTable') {
+        const rows = replaceTable_(payload.table, payload.rows || []);
+        return jsonResponse_({
+          ok: true,
+          table: payload.table,
+          rows: rows,
+          data: readAllTables_(),
+          syncedAt: new Date().toISOString()
+        });
+      }
+
       return jsonResponse_({ ok: false, error: 'UNKNOWN_ACTION: ' + action });
     } finally {
       lock.releaseLock();
@@ -392,4 +403,30 @@ function bulkSeed_(dataMap, replaceExisting) {
     ss.deleteSheet(defaultSheet);
   }
   return counts;
+}
+
+function replaceTable_(tableName, rowsArray) {
+  const ss = getSpreadsheet_();
+  const cols = SHEET_SCHEMAS[tableName];
+  if (!cols) throw new Error('Invalid table: ' + tableName);
+  const sheet = ensureSheet_(ss, tableName);
+
+  sheet.clearContents();
+  sheet.getRange(1, 1, 1, cols.length).setValues([cols]);
+  formatHeaderRow_(sheet, cols.length);
+
+  const incoming = Array.isArray(rowsArray) ? rowsArray : [];
+  const written = [];
+  if (incoming.length > 0) {
+    const matrix = incoming.map(function (item) {
+      const rec = Object.assign({}, item);
+      if (!rec._id) rec._id = generateId_(tableName);
+      written.push(rec);
+      return cols.map(function (col) {
+        return sanitizeCellForWrite_(rec[col]);
+      });
+    });
+    sheet.getRange(2, 1, matrix.length, cols.length).setValues(matrix);
+  }
+  return written;
 }

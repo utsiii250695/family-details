@@ -5,8 +5,10 @@ import {
   ScanTarget,
   parseExtractedDocumentText,
 } from '../utils/documentParser';
-
-export const GEMINI_KEY_STORAGE = 'family_vault_gemini_api_key';
+import {
+  getUnlockedGeminiKeyInternal,
+  isGeminiSessionUnlocked,
+} from './geminiKeyVault';
 
 export class PdfPasswordRequiredError extends Error {
   public readonly incorrectPassword: boolean;
@@ -154,45 +156,56 @@ async function fileToBase64(file: File): Promise<string> {
   });
 }
 
-async function extractWithGeminiVision(
-  file: File,
+type InlineDataPart = { inlineData: { mimeType: string; data: string } };
+
+async function callGeminiVisionParts(
+  mediaParts: InlineDataPart[],
   apiKey: string,
   forcedTarget: ScanTarget | 'auto',
   previewUrl: string,
+  pageCount: number,
+  memberHint?: string,
   onProgress?: (p: ExtractionProgress) => void
 ): Promise<DocumentExtractionOutput> {
-  onProgress?.({ stage: 'Analyzing document with Gemini AI Vision…', percent: 35 });
-
-  const base64 = await fileToBase64(file);
-  const mimeType = file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+  onProgress?.({ stage: 'Analyzing document with Gemini AI Vision…', percent: 45 });
 
   const schemaSummary = Object.entries(TABLE_SCHEMAS)
     .map(([t, s]) => `${t}: [${s.fields.map((f) => f.key).join(', ')}]`)
     .join('\n');
 
+  const allTargetsList = ['Family_Member', ...Object.keys(TABLE_SCHEMAS)].join(', ');
   const targetInstruction =
     forcedTarget === 'auto'
-      ? 'Automatically pick the single best target from: Family_Member, Documents, Life_Insurance, Mediclaim, Fixed_Deposits, Bank_Accounts, Medical, Lockers_Utilities, Contacts, Wills.'
+      ? `Automatically pick the single best target from: ${allTargetsList}.`
       : `Extract specifically for target "${forcedTarget}".`;
+
+  const memberHintInstruction = memberHint?.trim()
+    ? `\n- The user indicated this document applies to family member: "${memberHint.trim()}". Use this member for the member/holder/testator field (preferring their short name for Documents/Medical and full name for Life_Insurance/Bank_Accounts/Fixed_Deposits/Wills) unless a specific row clearly names a different person.`
+    : '';
 
   const prompt = `You are a precise data extraction engine for an Indian Family Vault dashboard.
 ${targetInstruction}
 
-Available table schemas:
+Available schemas:
 Family_Member: [fullName, shortName, relationship, dob, lifeStatus, dateOfDeath, bloodGroup, phone, email, residentialAddress, officeAddress, notes, pan, aadhaar, passportNo, passportIssue, passportExpiry, dlNo, dlExpiry]
 ${schemaSummary}
 
 Rules:
-- Format ALL dates strictly as YYYY-MM-DD (empty string if unknown).
-- Format all monetary amounts as plain numbers (no ₹ or commas).
+- Format ALL dates strictly as YYYY-MM-DD (empty string "" if unknown).
+- Format ALL monetary amounts and numeric fields as plain numbers (no ₹, Rs, or commas).
 - Extract residentialAddress and officeAddress cleanly if present.
-- If this is a Death Certificate or mentions a date of death, set dateOfDeath (YYYY-MM-DD) and lifeStatus "Deceased" inside memberPrefill.
+- If this is a Death Certificate or mentions a date of death, set dateOfDeath (YYYY-MM-DD) and lifeStatus "Deceased" inside memberPrefill.${memberHintInstruction}
+- IMPORTANT MULTI-RECORD SUPPORT:
+  - If the document represents ONE item (e.g., a PAN card, Aadhaar, Passport, single FD receipt, single policy, single member profile), return "records" as an array with 1 object and mirror it in "fields".
+  - If the document contains MULTIPLE rows/items for the same table (e.g., an FD portfolio statement with multiple FDs, a premium payment schedule with multiple policies, a prescription with multiple medicines, multiple bank accounts, or a list of documents/contacts), return EVERY row as an element inside the "records" array (using exact schema keys for the chosen target) and put the first row in "fields".
+- Only include keys that exist in the chosen schema. Use "" for unknown text fields.
 - Return ONLY valid JSON (no markdown fences) with this exact shape:
 {
   "target": "Documents",
-  "detectedLabel": "e.g. PAN Card / Aadhaar Card / Life Insurance Policy / Fixed Deposit / Death Certificate",
+  "detectedLabel": "e.g. PAN Card / Aadhaar Card / Fixed Deposit Portfolio (5 FDs) / Life Insurance Policy / Death Certificate",
   "confidence": "high",
-  "fields": { ...exact keys for the chosen target... },
+  "fields": { ...exact keys for the first record... },
+  "records": [ { ...record 1... }, { ...record 2 if multi-row... } ],
   "memberPrefill": { "fullName": "", "shortName": "", "dob": "", "dateOfDeath": "", "lifeStatus": "Living", "bloodGroup": "", "phone": "", "email": "", "residentialAddress": "", "officeAddress": "", "pan": "", "aadhaar": "", "passportNo": "", "dlNo": "" },
   "rawText": "concise plain-text transcription of the key details in the document"
 }`;
@@ -205,15 +218,7 @@ Rules:
       body: JSON.stringify({
         contents: [
           {
-            parts: [
-              { text: prompt },
-              {
-                inlineData: {
-                  mimeType,
-                  data: base64,
-                },
-              },
-            ],
+            parts: [{ text: prompt }, ...mediaParts],
           },
         ],
         generationConfig: {
@@ -226,27 +231,50 @@ Rules:
 
   if (!resp.ok) {
     const errText = await resp.text().catch(() => '');
-    throw new Error(`Gemini Vision error (HTTP ${resp.status}): ${errText.slice(0, 200)}`);
+    throw new Error(`Gemini Vision error (HTTP ${resp.status}): ${errText.slice(0, 220)}`);
   }
 
-  onProgress?.({ stage: 'Structuring extracted fields…', percent: 85 });
+  onProgress?.({ stage: 'Structuring extracted fields…', percent: 88 });
   const body = (await resp.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
+    candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
   };
-  const rawJson = body.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  const parts = body.candidates?.[0]?.content?.parts || [];
+  const rawJson =
+    parts.find((p) => !p.thought && typeof p.text === 'string')?.text ||
+    parts.map((p) => p.text || '').join('') ||
+    '';
   const cleaned = rawJson.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-  const obj = JSON.parse(cleaned) as {
+  const parsedRaw = JSON.parse(cleaned) as unknown;
+  const obj = (Array.isArray(parsedRaw) ? parsedRaw[0] || {} : parsedRaw || {}) as {
     target?: ScanTarget;
     detectedLabel?: string;
     confidence?: 'high' | 'medium' | 'low';
     fields?: Record<string, string | number>;
+    records?: Record<string, string | number>[];
     memberPrefill?: Record<string, string>;
     rawText?: string;
   };
 
-  const finalTarget: ScanTarget = forcedTarget === 'auto' ? obj.target || 'Documents' : forcedTarget;
-  const fields = obj.fields || {};
-  const highlights = Object.entries(fields)
+  const validTargets = new Set<string>(['Family_Member', ...Object.keys(TABLE_SCHEMAS)]);
+  const resolvedAiTarget: ScanTarget =
+    obj.target && validTargets.has(obj.target) ? obj.target : 'Documents';
+  const finalTarget: ScanTarget = forcedTarget === 'auto' ? resolvedAiTarget : forcedTarget;
+
+  const rawRecords = Array.isArray(obj.records)
+    ? obj.records.filter((r): r is Record<string, string | number> => Boolean(r && typeof r === 'object'))
+    : [];
+  const primaryFields =
+    (obj.fields && typeof obj.fields === 'object' && Object.keys(obj.fields).length > 0
+      ? obj.fields
+      : rawRecords[0]) || {};
+  const records =
+    finalTarget === 'Family_Member'
+      ? [primaryFields]
+      : rawRecords.length > 0
+      ? rawRecords
+      : [primaryFields];
+
+  const highlights = Object.entries(primaryFields)
     .filter(([, v]) => v !== '' && v !== null && v !== undefined)
     .slice(0, 8)
     .map(([k, v]) => ({
@@ -258,9 +286,14 @@ Rules:
   return {
     parsed: {
       target: finalTarget,
-      detectedLabel: obj.detectedLabel || finalTarget.replace(/_/g, ' '),
+      detectedLabel:
+        obj.detectedLabel ||
+        (records.length > 1
+          ? `${finalTarget.replace(/_/g, ' ')} (${records.length} records)`
+          : finalTarget.replace(/_/g, ' ')),
       confidence: obj.confidence || 'high',
-      fields,
+      fields: primaryFields,
+      records,
       memberPrefill: {
         ...(obj.memberPrefill || {}),
         dateOfPassing: obj.memberPrefill?.dateOfDeath || '',
@@ -269,7 +302,7 @@ Rules:
       rawText: obj.rawText || '',
     },
     engine: 'gemini-vision',
-    pageCount: 1,
+    pageCount,
     previewUrl,
   };
 }
@@ -278,24 +311,24 @@ Rules:
  * Extracts text and structured Family Vault fields from a PDF or JPG/PNG/WEBP file.
  * - Uses 100% local on-device PDF.js + Tesseract.js OCR by default (zero setup, completely private).
  * - Automatically falls back to PDF-to-Canvas OCR for scanned/image-only PDFs.
- * - Supports password-protected PDFs (e-Aadhaar, e-PAN, bank/insurance PDFs).
- * - Optionally uses Gemini AI Vision when the user provides their own API key.
+ * - Supports password-protected PDFs (e-Aadhaar, e-PAN, bank/insurance PDFs) in BOTH local & Gemini Vision modes.
+ * - Supports password-gated Gemini AI Vision using the pre-configured .env API key (multi-record capable).
  */
 export async function extractDataFromFile(
   file: File,
   options: {
     forcedTarget?: ScanTarget | 'auto';
+    memberHint?: string;
     pdfPassword?: string;
     useGeminiVision?: boolean;
-    geminiApiKey?: string;
     onProgress?: (p: ExtractionProgress) => void;
   } = {}
 ): Promise<DocumentExtractionOutput> {
   const {
     forcedTarget = 'auto',
+    memberHint,
     pdfPassword,
     useGeminiVision = false,
-    geminiApiKey = '',
     onProgress,
   } = options;
 
@@ -309,18 +342,114 @@ export async function extractDataFromFile(
     throw new Error('Unsupported file type. Please upload a PDF, JPG, PNG, or WEBP file.');
   }
 
-  // Optional Gemini Vision path (for image or non-password PDF when user explicitly enables it)
-  if (useGeminiVision && geminiApiKey.trim()) {
-    const previewUrl = isImage ? URL.createObjectURL(file) : '';
-    try {
-      return await extractWithGeminiVision(file, geminiApiKey, forcedTarget, previewUrl, onProgress);
-    } catch (err) {
-      // Fall back to local extraction only if the user didn't get a bad API key? Surface error clearly!
-      throw err;
+  // Password-gated Gemini AI Vision path
+  if (useGeminiVision) {
+    if (!isGeminiSessionUnlocked()) {
+      throw new Error('Gemini AI Vision is locked. Enter the password to unlock AI extraction.');
     }
+    const apiKey = getUnlockedGeminiKeyInternal();
+    if (!apiKey) {
+      throw new Error('Gemini API key is unavailable. Please unlock Gemini AI Vision again.');
+    }
+
+    if (isImage) {
+      onProgress?.({ stage: 'Preparing image for Gemini AI Vision…', percent: 20 });
+      const previewUrl = URL.createObjectURL(file);
+      const base64 = await fileToBase64(file);
+      const mimeType = file.type || 'image/jpeg';
+      return callGeminiVisionParts(
+        [{ inlineData: { mimeType, data: base64 } }],
+        apiKey,
+        forcedTarget,
+        previewUrl,
+        1,
+        memberHint,
+        onProgress
+      );
+    }
+
+    // PDF + Gemini Vision: open via PDF.js first so password-protected PDFs are unlocked
+    // and Page 1 preview thumbnail + pageCount are always generated.
+    onProgress?.({ stage: 'Opening PDF & rendering preview…', percent: 15 });
+    const pdfjsLib = await import('pdfjs-dist');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
+    const buffer = await file.arrayBuffer();
+    let pdf;
+    try {
+      const loadingTask = pdfjsLib.getDocument({
+        data: new Uint8Array(buffer),
+        password: pdfPassword || undefined,
+      });
+      pdf = await loadingTask.promise;
+    } catch (err) {
+      const e = err as { name?: string; code?: number; message?: string };
+      if (e?.name === 'PasswordException' || /password/i.test(e?.message || '')) {
+        throw new PdfPasswordRequiredError(Boolean(pdfPassword) || e?.code === 2);
+      }
+      throw new Error(e?.message || 'Unable to open PDF file.');
+    }
+
+    const totalPages = pdf.numPages;
+    let previewUrl = '';
+    try {
+      const firstPage = await pdf.getPage(1);
+      const thumbVp = firstPage.getViewport({ scale: 1.1 });
+      const thumbCanvas = document.createElement('canvas');
+      thumbCanvas.width = thumbVp.width;
+      thumbCanvas.height = thumbVp.height;
+      const tCtx = thumbCanvas.getContext('2d');
+      if (tCtx) {
+        await firstPage.render({ canvas: thumbCanvas, canvasContext: tCtx, viewport: thumbVp }).promise;
+        previewUrl = thumbCanvas.toDataURL('image/jpeg', 0.85);
+      }
+    } catch {
+      // Optional preview
+    }
+
+    // If PDF required a password OR is large (>15MB), render pages as crisp JPEGs for Gemini Vision
+    const mustRasterize = Boolean(pdfPassword) || file.size > 15 * 1024 * 1024;
+    let mediaParts: InlineDataPart[];
+
+    if (mustRasterize) {
+      const maxPages = Math.min(totalPages, 6);
+      mediaParts = [];
+      for (let p = 1; p <= maxPages; p++) {
+        onProgress?.({
+          stage: `Preparing PDF page ${p} of ${maxPages} for Gemini AI Vision…`,
+          percent: Math.round(20 + (p / maxPages) * 20),
+        });
+        const page = await pdf.getPage(p);
+        const vp = page.getViewport({ scale: 1.8 });
+        const canvas = document.createElement('canvas');
+        canvas.width = vp.width;
+        canvas.height = vp.height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise;
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+          const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+          mediaParts.push({ inlineData: { mimeType: 'image/jpeg', data: base64 } });
+        }
+      }
+    } else {
+      onProgress?.({ stage: 'Uploading PDF to Gemini AI Vision…', percent: 30 });
+      const base64 = await fileToBase64(file);
+      mediaParts = [{ inlineData: { mimeType: 'application/pdf', data: base64 } }];
+    }
+
+    return callGeminiVisionParts(
+      mediaParts,
+      apiKey,
+      forcedTarget,
+      previewUrl,
+      totalPages,
+      memberHint,
+      onProgress
+    );
   }
 
-  // Path A: PDF (digital text extraction -> automatic OCR fallback for scanned PDFs)
+  // Path A: Local PDF (digital text extraction -> automatic OCR fallback for scanned PDFs)
   if (isPdf) {
     onProgress?.({ stage: 'Loading PDF reader…', percent: 10 });
     const pdfjsLib = await import('pdfjs-dist');
@@ -419,7 +548,7 @@ export async function extractDataFromFile(
     };
   }
 
-  // Path B: JPG / JPEG / PNG / WEBP image via Tesseract.js OCR
+  // Path B: Local JPG / JPEG / PNG / WEBP image via Tesseract.js OCR
   onProgress?.({ stage: 'Preparing image for OCR…', percent: 10 });
   const { canvas, previewUrl } = await preprocessImageToCanvas(file);
   const ocrText = await runTesseractOnSource(canvas, onProgress, 'Extracting text from image (OCR)');

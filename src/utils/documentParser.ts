@@ -8,6 +8,8 @@ export interface ParsedExtractionResult {
   detectedLabel: string;
   confidence: 'high' | 'medium' | 'low';
   fields: Record<string, string | number>;
+  /** All extracted records (1 for single-item docs, N for multi-row schedules/tables) */
+  records: Record<string, string | number>[];
   memberPrefill: Partial<MemberFormPayload>;
   highlights: { label: string; value: string }[];
   rawText: string;
@@ -974,6 +976,7 @@ export function parseExtractedDocumentText(
     detectedLabel,
     confidence,
     fields,
+    records: [fields],
     memberPrefill,
     highlights: buildHighlights(fields),
     rawText: text,

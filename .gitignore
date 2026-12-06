@@ -4,8 +4,11 @@ dist/
 .vite/
 
 # Local private data & secrets — NEVER commit sensitive family data
+.env
+.env.*
 *.env
 *.env.*
+!.env.example
 local-private-data/
 *seed*.json
 *backup*.json

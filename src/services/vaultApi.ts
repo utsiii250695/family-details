@@ -127,3 +127,42 @@ export async function bulkSeedSheet(
   }
   return res;
 }
+
+/**
+ * Replaces all rows in a SINGLE table atomically without affecting the other 12 tabs.
+ * Uses the `replaceTable` Apps Script action when available, and seamlessly falls back
+ * to fetching the latest full snapshot + replacing only the target table via `bulkSeed`
+ * for already-deployed Apps Script instances.
+ */
+export async function replaceTableRecords(
+  apiUrl: string,
+  password: string,
+  table: TableName,
+  rows: Record<string, unknown>[]
+): Promise<BulkSeedResult> {
+  const direct = await postToGas<BulkSeedResult>(apiUrl, {
+    action: 'replaceTable',
+    password,
+    table,
+    rows,
+  });
+  if (direct.ok) {
+    if (direct.data) direct.data = normalizeVaultData(direct.data);
+    return direct;
+  }
+
+  // Backward-compatible fallback for Apps Script deployments without `replaceTable`
+  if (direct.error && direct.error.includes('UNKNOWN_ACTION')) {
+    const latest = await fetchAllData(apiUrl, password);
+    if (!latest.ok || !latest.data) {
+      return { ok: false, error: latest.error || 'Unable to fetch latest sheet snapshot before replacing.' };
+    }
+    const mergedData: VaultData = {
+      ...latest.data,
+      [table]: rows as BaseRecord[],
+    };
+    return bulkSeedSheet(apiUrl, password, mergedData, true);
+  }
+
+  return direct;
+}

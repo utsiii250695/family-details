@@ -82,22 +82,26 @@ You can extract data from PDFs and photos directly into the vault without manual
   - Financial & Insurance: Life Insurance Policy schedules, Mediclaim / Health policies, Fixed Deposit receipts, Bank / PPF / Demat / EPF statements
   - Family & Utilities: Electricity / Piped Gas bills, Bank Lockers, Medical prescriptions / Blood Group reports, Contacts / Visiting Cards, Wills, and Family Member Profiles
 
-### Step-by-Step Workflow
-1. Choose a **Destination Section** (or keep **Auto-Detect**).
-2. Drop or select a **PDF / JPG** file.
-   - Runs **100% locally in your browser** (PDF.js for text PDFs; Tesseract.js OCR for scanned PDFs and photos) — documents never leave your device.
-3. **Review extracted fields** side-by-side with the document preview:
-   - Edit any highlighted field directly if OCR misread a character.
-   - Expand **Raw Extracted Text** to inspect or copy anything else from the document.
-   - Switch **Save Into** to re-map the extracted text to a different table without re-scanning.
-   - For Aadhaar cards or Death Certificates, use **Use Address / DOB / DOD in Member Profile** to update a member's profile directly.
-4. Click **Save Directly to Sheet** for 1-click saving, or **Open in Full Form** / **Open in Member Form** to review all fields first.
+### Step-by-Step Workflow (3 Steps)
+1. **Step 1 — Upload & Extract:**
+   - Choose **On-Device OCR (Offline)** (free, no password needed) or **Gemini AI Vision (Password Required)** for complex scans, handwriting, and multi-row PDFs (e.g., FD statements, policy schedules, prescriptions).
+   - Pick a **Document Type / Destination Section** (or keep **Auto-Detect**) and optionally select **Applies to Family Member** (or leave as Auto-Detect), then drop or select a **PDF / JPG** file.
+2. **Step 2 — Edit Extracted Fields & Choose Append vs Replace:**
+   - Review or edit extracted fields side-by-side with the document preview (supports editing multiple extracted rows when scanning multi-item PDFs).
+   - Switch **Target Section** anytime without re-scanning.
+   - Choose how the data should be saved:
+     - **Append — Add as New Record(s):** Adds new row(s) while keeping all existing rows untouched.
+     - **Append / Merge into Existing Record (or Member Profile):** Fills only blank fields and appends notes on a matched/selected existing record without overwriting existing values.
+     - **Replace Existing Record (or Member Profile):** Overwrites all fields of one selected record (e.g., renewed Passport, updated policy, or changed address).
+     - **Full Replace Section:** Replaces all existing rows in the target tab (or only the matched family member's rows) with the extracted PDF records.
+3. **Step 3 — Preview Changes Before Finalising:**
+   - Inspect the **Before → After** diff table (showing added, appended, replaced, and cleared fields) or the exact list of rows being removed and added.
+   - Click **Back to Edit** to tweak fields or switch Append/Replace, or click **Confirm & Save** to finalise to Google Sheets.
 
-### Optional: AI Vision Mode (for Handwritten / Complex Scans)
-1. Inside the scanner modal, click **Optional: AI Vision Mode**.
-2. Check **Enable Gemini AI Vision** and paste your own Gemini API key.
-   - The key is stored **only in your browser's `localStorage`** (never saved to GitHub or Google Sheets).
-3. Leave it unchecked to keep extraction 100% private and on-device.
+### Password-Protected Gemini AI Vision (Pre-configured via `.env`)
+1. The Gemini API key is pre-configured in `.env` (`GEMINI_API_KEY`, gitignored and never displayed in the UI; for GitHub Pages deployments, add `GEMINI_API_KEY` as a GitHub Actions Repository Secret).
+2. Inside the scanner modal, click **Gemini AI Vision** and enter your **Family Vault password** (or a separate `GEMINI_ACCESS_PASSWORD` if configured in `.env`) to unlock AI Vision for the current browser session.
+3. Locking the Vault, clicking **Lock Gemini AI**, or refreshing the page immediately clears the unlocked session and requires the password again.
 
 ---
 

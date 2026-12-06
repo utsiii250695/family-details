@@ -30,9 +30,11 @@ import {
   bulkSeedSheet,
   deleteRecord,
   fetchAllData,
+  replaceTableRecords,
   updateRecord,
   verifyAndPing,
 } from './services/vaultApi';
+import { lockGeminiSession } from './services/geminiKeyVault';
 import { LockScreen } from './components/LockScreen';
 import { NavTab, Sidebar } from './components/Sidebar';
 import { MobileBottomNav } from './components/MobileBottomNav';
@@ -40,7 +42,11 @@ import { InstallAppBanner, InstallAppModal } from './components/InstallAppBanner
 import { UnmaskPasswordModal } from './components/UnmaskPasswordModal';
 import { RecordModal } from './components/RecordModal';
 import { AddMemberModal, MemberFormPayload } from './components/AddMemberModal';
-import { DocumentScannerModal } from './components/DocumentScannerModal';
+import {
+  DocumentScannerModal,
+  MemberFinalisePayload,
+  TableFinalisePayload,
+} from './components/DocumentScannerModal';
 import {
   filterVaultDataForLiving,
   getDeceasedMemberShortNames,
@@ -367,6 +373,7 @@ export function App() {
 
   const handleLock = () => {
     clearStoredSession();
+    lockGeminiSession();
     localStorage.removeItem(PRIVACY_MODE_KEY);
     setPrivacyMode(false);
     setUnmaskModalOpen(false);
@@ -388,10 +395,8 @@ export function App() {
     }
   };
 
-  const handleVerifyUnmask = async (candidate: string): Promise<boolean> => {
+  const handleVerifyVaultPassword = async (candidate: string): Promise<boolean> => {
     if (password && candidate === password) {
-      setPrivacyMode(false);
-      showToast('success', 'Password verified — sensitive values revealed.');
       return true;
     }
     // Also verify against Apps Script in case password was rotated on server
@@ -399,10 +404,18 @@ export function App() {
       const auth = await verifyAndPing(apiUrl, candidate);
       if (auth.ok) {
         setPassword(candidate);
-        setPrivacyMode(false);
-        showToast('success', 'Password verified — sensitive values revealed.');
         return true;
       }
+    }
+    return false;
+  };
+
+  const handleVerifyUnmask = async (candidate: string): Promise<boolean> => {
+    const ok = await handleVerifyVaultPassword(candidate);
+    if (ok) {
+      setPrivacyMode(false);
+      showToast('success', 'Password verified — sensitive values revealed.');
+      return true;
     }
     return false;
   };
@@ -692,79 +705,196 @@ export function App() {
     setScannerState({ isOpen: true, initialTarget });
   };
 
-  const handleApplyScanToTable = (table: TableName, fields: Record<string, string | number>) => {
+  const handleApplyScanToTable = (
+    table: TableName,
+    fields: Record<string, string | number>,
+    targetRecord?: BaseRecord | null
+  ) => {
     const ret = scannerState.returnToRecord;
-    if (ret && ret.table === table) {
-      const merged: Record<string, string | number> = { ...ret.currentValues };
-      Object.entries(fields).forEach(([k, v]) => {
-        if (v !== '' && v !== undefined && v !== null) merged[k] = v;
-      });
-      setModalState({ isOpen: true, table, record: ret.record, defaults: merged });
-    } else {
-      setModalState({ isOpen: true, table, record: null, defaults: fields });
-    }
+    const resolvedRecord =
+      targetRecord !== undefined
+        ? targetRecord
+        : ret && ret.table === table
+        ? ret.record
+        : null;
+    setModalState({ isOpen: true, table, record: resolvedRecord, defaults: fields });
     setScannerState({ isOpen: false, initialTarget: 'auto' });
-    showToast('success', `Extracted fields loaded into ${table.replace('_', ' ')} form — review & save.`);
+    showToast(
+      'success',
+      resolvedRecord
+        ? `Preview loaded into ${table.replace('_', ' ')} edit form — review & save.`
+        : `Extracted fields loaded into ${table.replace('_', ' ')} form — review & save.`
+    );
   };
 
-  const handleApplyScanToMember = (scanned: Partial<MemberFormPayload>) => {
+  const handleApplyScanToMember = (
+    scanned: Partial<MemberFormPayload>,
+    targetContact?: ContactRecord | null,
+    targetBlood?: MedicalRecord | null
+  ) => {
     const ret = scannerState.returnToMember;
-    if (ret) {
-      const merged: Partial<MemberFormPayload> = { ...ret.currentValues };
-      (Object.keys(scanned) as (keyof MemberFormPayload)[]).forEach((k) => {
-        const v = scanned[k];
-        if (v !== undefined && v !== null && String(v).trim() !== '') {
-          (merged as Record<string, unknown>)[k] = v;
-        }
-      });
-      setMemberModalState({
-        isOpen: true,
-        contact: ret.contact,
-        bloodRecord: ret.bloodRecord,
-        prefillShortName: ret.prefillShortName,
-        prefillData: merged,
-      });
-      setScannerState({ isOpen: false, initialTarget: 'auto' });
-      showToast('success', 'Extracted PDF/JPG details merged into member form.');
-      return;
-    }
-
-    // Try matching an existing Family Member profile by shortName or fullName
-    const targetFull = String(scanned.fullName ?? '').trim().toLowerCase();
-    const targetShort = String(scanned.shortName ?? '').trim().toLowerCase();
-    const matchedContact =
-      data.Contacts.find((c) => {
-        if (c.category !== 'Family Member') return false;
-        const { shortName } = parseMemberOffice(c.office_address, c.name);
-        return (
-          (targetFull && String(c.name ?? '').trim().toLowerCase() === targetFull) ||
-          (targetShort && String(shortName ?? '').trim().toLowerCase() === targetShort)
-        );
-      }) || null;
-
-    const matchedShort = matchedContact
-      ? parseMemberOffice(matchedContact.office_address, matchedContact.name).shortName
-      : targetShort;
-    const matchedBlood = matchedShort
-      ? data.Medical.find(
-          (m) =>
-            m.record_type === 'Blood Group' &&
-            String(m.member ?? '').trim().toLowerCase() === String(matchedShort).toLowerCase()
-        ) || null
-      : null;
+    const resolvedContact =
+      targetContact !== undefined ? targetContact : ret ? ret.contact : null;
+    const resolvedBlood =
+      targetBlood !== undefined ? targetBlood : ret ? ret.bloodRecord : null;
 
     setMemberModalState({
       isOpen: true,
-      contact: matchedContact,
-      bloodRecord: matchedBlood,
+      contact: resolvedContact,
+      bloodRecord: resolvedBlood,
+      prefillShortName: ret?.prefillShortName,
       prefillData: scanned,
     });
     setScannerState({ isOpen: false, initialTarget: 'auto' });
     showToast(
       'success',
-      matchedContact
-        ? `Matched ${matchedContact.name} — review extracted details & Save.`
+      resolvedContact
+        ? `Preview loaded into ${resolvedContact.name}’s profile — review & Save.`
         : 'Extracted PDF/JPG details loaded into New Member form.'
+    );
+  };
+
+  const handleFinaliseScanTable = async (payload: TableFinalisePayload) => {
+    const { table, mode: saveMode, records, targetRecordId, finalTableRows, removedCount, scopeLabel } =
+      payload;
+    const makeId = (idx: number) =>
+      `${table.toLowerCase().slice(0, 4)}_${Date.now()}_${idx}_${Math.floor(Math.random() * 10000)}`;
+
+    if (saveMode === 'append_rows') {
+      if (records.length === 1) {
+        await handleSaveRecord(table, records[0]);
+        return;
+      }
+      const rowsWithIds = records.map((r, idx) => ({ ...r, _id: makeId(idx) }));
+      if (mode === 'live') {
+        const partialPayload: VaultData = {
+          ...EMPTY_VAULT_DATA,
+          [table]: rowsWithIds as BaseRecord[],
+        };
+        const res = await bulkSeedSheet(apiUrl, password, partialPayload, false);
+        if (!res.ok || !res.data) throw new Error(res.error || 'Failed to append extracted records.');
+        setData(res.data);
+        if (res.syncedAt) setSyncedAt(res.syncedAt);
+        showToast('success', `Appended ${records.length} new records to ${table}.`);
+      } else {
+        setData((prev) => ({
+          ...prev,
+          [table]: [...prev[table], ...(rowsWithIds as BaseRecord[])],
+        }));
+        showToast('success', `Appended ${records.length} records locally to ${table}.`);
+      }
+      return;
+    }
+
+    if (saveMode === 'merge_record' || saveMode === 'replace_record') {
+      await handleSaveRecord(table, records[0], targetRecordId);
+      showToast(
+        'success',
+        saveMode === 'merge_record'
+          ? `Merged extracted fields into ${table}.`
+          : `Replaced existing record in ${table}.`
+      );
+      return;
+    }
+
+    if (saveMode === 'replace_table') {
+      const finalRows = (finalTableRows || records).map((r, idx) =>
+        r._id ? r : { ...r, _id: makeId(idx) }
+      );
+      if (mode === 'live') {
+        const res = await replaceTableRecords(apiUrl, password, table, finalRows);
+        if (!res.ok || !res.data) throw new Error(res.error || `Failed to replace ${table}.`);
+        setData(res.data);
+        if (res.syncedAt) setSyncedAt(res.syncedAt);
+      } else {
+        setData((prev) => ({
+          ...prev,
+          [table]: finalRows as BaseRecord[],
+        }));
+      }
+      showToast(
+        'success',
+        `Replaced ${removedCount ?? 0} row(s) (${scopeLabel || table}) with ${records.length} extracted record(s).`
+      );
+    }
+  };
+
+  const handleFinaliseScanMember = async (payload: MemberFinalisePayload) => {
+    const { mode: saveMode, memberPayload, existingContactId, existingBloodId } = payload;
+
+    if (saveMode === 'append_new_member' || !existingContactId) {
+      await handleSaveMember(memberPayload);
+      return;
+    }
+
+    // Save core profile + blood group without auto-duplicating starter IDs
+    const { pan, aadhaar, passportNo, passportIssue, passportExpiry, dlNo, dlExpiry, ...coreProfile } =
+      memberPayload;
+    await handleSaveMember(
+      { ...coreProfile, pan: '', aadhaar: '', passportNo: '', dlNo: '' },
+      existingContactId,
+      existingBloodId
+    );
+
+    // Handle any extracted identity documents cleanly (merge = only add if missing; replace = overwrite existing)
+    const idCandidates: { doc_type: string; number: string; issue_date?: string; expiry_date?: string; extra_details: string }[] = [];
+    if (pan) idCandidates.push({ doc_type: 'PAN Card', number: pan, extra_details: 'Income Tax PAN' });
+    if (aadhaar) idCandidates.push({ doc_type: 'Aadhaar Card', number: aadhaar, extra_details: 'UIDAI Aadhaar' });
+    if (passportNo) {
+      idCandidates.push({
+        doc_type: 'Passport',
+        number: passportNo,
+        issue_date: passportIssue || '',
+        expiry_date: passportExpiry || '',
+        extra_details: '',
+      });
+    }
+    if (dlNo) {
+      idCandidates.push({
+        doc_type: 'Driving License',
+        number: dlNo,
+        expiry_date: dlExpiry || '',
+        extra_details: '',
+      });
+    }
+
+    const memberShortLow = memberPayload.shortName.trim().toLowerCase();
+    for (const idDoc of idCandidates) {
+      const existingDoc = data.Documents.find(
+        (d) =>
+          String(d.doc_type ?? '').trim().toLowerCase() === idDoc.doc_type.toLowerCase() &&
+          String(d.member ?? '').trim().toLowerCase() === memberShortLow
+      );
+      if (!existingDoc) {
+        await handleSaveRecord('Documents', {
+          doc_type: idDoc.doc_type,
+          member: memberPayload.shortName,
+          number: idDoc.number,
+          issue_date: idDoc.issue_date || '',
+          expiry_date: idDoc.expiry_date || '',
+          extra_details: idDoc.extra_details,
+          status: 'Valid',
+          notes: '',
+        });
+      } else if (saveMode === 'replace_member') {
+        await handleSaveRecord(
+          'Documents',
+          {
+            ...existingDoc,
+            number: idDoc.number,
+            issue_date: idDoc.issue_date || existingDoc.issue_date || '',
+            expiry_date: idDoc.expiry_date || existingDoc.expiry_date || '',
+          },
+          existingDoc._id
+        );
+      }
+    }
+
+    showToast(
+      'success',
+      saveMode === 'merge_member'
+        ? `Merged extracted details into ${memberPayload.fullName}’s profile.`
+        : `Replaced profile for ${memberPayload.fullName}.`
     );
   };
 
@@ -1145,10 +1275,15 @@ export function App() {
       {/* PDF / JPG Data Fetch & OCR Extraction Modal */}
       <DocumentScannerModal
         isOpen={scannerState.isOpen}
+        vaultData={data}
         initialTarget={scannerState.initialTarget}
+        contextRecord={scannerState.returnToRecord}
+        contextMember={scannerState.returnToMember}
+        onVerifyPassword={handleVerifyVaultPassword}
         onApplyToTable={handleApplyScanToTable}
         onApplyToMember={handleApplyScanToMember}
-        onDirectSaveToTable={handleSaveRecord}
+        onFinaliseTable={handleFinaliseScanTable}
+        onFinaliseMember={handleFinaliseScanMember}
         onClose={() => setScannerState({ isOpen: false, initialTarget: 'auto' })}
       />
 
