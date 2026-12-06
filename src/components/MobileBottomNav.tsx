@@ -15,6 +15,7 @@ import {
   Settings,
   Smartphone,
   FileScan,
+  Archive,
   X,
 } from 'lucide-react';
 import { NavTab } from './Sidebar';
@@ -24,6 +25,7 @@ interface MobileBottomNavProps {
   activeTab: NavTab;
   onSelect: (tab: NavTab) => void;
   openAlertsCount: number;
+  archivedCount: number;
   onOpenInstallApp: () => void;
   onOpenScanner: () => void;
 }
@@ -44,12 +46,14 @@ const MORE_TABS: { id: NavTab; label: string; icon: React.ComponentType<{ classN
   { id: 'wills', label: 'Wills & Estate', icon: ScrollText, color: 'bg-indigo-50 text-indigo-700' },
   { id: 'alerts', label: 'Alerts & Audit', icon: AlertTriangle, color: 'bg-rose-50 text-rose-700' },
   { id: 'sync', label: 'Sheet Sync', icon: Settings, color: 'bg-slate-100 text-slate-700' },
+  { id: 'archive', label: 'Archive Data', icon: Archive, color: 'bg-slate-100 text-slate-600' },
 ];
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   activeTab,
   onSelect,
   openAlertsCount,
+  archivedCount,
   onOpenInstallApp,
   onOpenScanner,
 }) => {
@@ -106,6 +110,11 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                       {item.id === 'alerts' && openAlertsCount > 0 && (
                         <div className="text-[10px] font-semibold text-rose-600">
                           {openAlertsCount} open
+                        </div>
+                      )}
+                      {item.id === 'archive' && archivedCount > 0 && (
+                        <div className="text-[10px] font-medium text-slate-400">
+                          {archivedCount} archived
                         </div>
                       )}
                     </div>

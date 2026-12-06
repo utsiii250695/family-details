@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Plus, Pencil, HeartPulse, Pill, Droplets, CreditCard, Phone } from 'lucide-react';
+import { Plus, Pencil, HeartPulse, Pill, Droplets, CreditCard, Phone, Archive } from 'lucide-react';
 import { BaseRecord, MedicalRecord, MediclaimRecord, TableName } from '../../types/vault';
 import { formatDate, formatINR, getExpiryInfo, matchesMemberFilter, toNum } from '../../utils/formatters';
 import { SensitiveValue } from '../SensitiveValue';
@@ -7,21 +7,27 @@ import { SensitiveValue } from '../SensitiveValue';
 interface HealthViewProps {
   mediclaim: MediclaimRecord[];
   medical: MedicalRecord[];
+  archivedMediclaimCount?: number;
+  archivedMedicalCount?: number;
   memberFilter: string;
   searchQuery: string;
   privacyMode: boolean;
   onAdd: (table: TableName, defaults?: Record<string, string | number>) => void;
   onEdit: (table: TableName, record: BaseRecord) => void;
+  onOpenArchive?: (table: TableName) => void;
 }
 
 export const HealthView: React.FC<HealthViewProps> = ({
   mediclaim,
   medical,
+  archivedMediclaimCount = 0,
+  archivedMedicalCount = 0,
   memberFilter,
   searchQuery,
   privacyMode,
   onAdd,
   onEdit,
+  onOpenArchive,
 }) => {
   const q = searchQuery.trim().toLowerCase();
   const money = (v: number | string | undefined) => (privacyMode ? '₹ •••••' : formatINR(v));
@@ -76,13 +82,26 @@ export const HealthView: React.FC<HealthViewProps> = ({
               <p className="text-xs text-slate-500">Base floaters, corporate plans &amp; super top-ups</p>
             </div>
           </div>
-          <button
-            onClick={() => onAdd('Mediclaim', { status: 'Active' })}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            Add Mediclaim
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {archivedMediclaimCount > 0 && onOpenArchive && (
+              <button
+                type="button"
+                onClick={() => onOpenArchive('Mediclaim')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-slate-600 text-xs font-semibold cursor-pointer"
+                title="View expired, lapsed, or replaced health insurance policies in Archive"
+              >
+                <Archive className="w-3.5 h-3.5 text-slate-500" />
+                Archive ({archivedMediclaimCount})
+              </button>
+            )}
+            <button
+              onClick={() => onAdd('Mediclaim', { status: 'Active' })}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Add Mediclaim
+            </button>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -145,6 +164,25 @@ export const HealthView: React.FC<HealthViewProps> = ({
                   </tr>
                 );
               })}
+              {filteredMediclaim.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                    No active Health Insurance policies shown.
+                    {archivedMediclaimCount > 0 && onOpenArchive && (
+                      <>
+                        {' '}
+                        <button
+                          type="button"
+                          onClick={() => onOpenArchive('Mediclaim')}
+                          className="text-slate-600 underline hover:text-indigo-600 font-semibold cursor-pointer"
+                        >
+                          View {archivedMediclaimCount} archived polic{archivedMediclaimCount === 1 ? 'y' : 'ies'}
+                        </button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -226,13 +264,26 @@ export const HealthView: React.FC<HealthViewProps> = ({
               <p className="text-xs text-slate-500">Quick reference for pharmacy refills and hospital emergencies</p>
             </div>
           </div>
-          <button
-            onClick={() => onAdd('Medical', { record_type: 'Medicine', status: 'Active' })}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            Add Medicine
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {archivedMedicalCount > 0 && onOpenArchive && (
+              <button
+                type="button"
+                onClick={() => onOpenArchive('Medical')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-slate-600 text-xs font-semibold cursor-pointer"
+                title="View discontinued or archived medical records"
+              >
+                <Archive className="w-3.5 h-3.5 text-slate-500" />
+                Archive ({archivedMedicalCount})
+              </button>
+            )}
+            <button
+              onClick={() => onAdd('Medical', { record_type: 'Medicine', status: 'Active' })}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Add Medicine
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">

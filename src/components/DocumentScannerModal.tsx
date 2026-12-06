@@ -28,6 +28,7 @@ import {
   AlertTriangle,
   ShieldCheck,
   Cpu,
+  Archive,
 } from 'lucide-react';
 import {
   BaseRecord,
@@ -57,6 +58,7 @@ import {
   unlockGeminiWithPassword,
 } from '../services/geminiKeyVault';
 import { parseMemberMeta, parseMemberOffice } from '../utils/memberMeta';
+import { buildArchivedRecordPayload, isRecordArchived } from '../utils/archiveUtils';
 import {
   FieldChangeStatus,
   MEMBER_PROFILE_FIELDS,
@@ -80,6 +82,10 @@ export interface TableFinalisePayload {
   mode: TableSaveMode;
   records: Record<string, unknown>[];
   targetRecordId?: string;
+  /** Original record being replaced when mode === 'replace_record' */
+  replacedOriginalRecord?: BaseRecord | null;
+  /** When true (default), replaced records are moved to Archive Data instead of permanently deleted */
+  archiveReplaced?: boolean;
   /** Complete final table rows when mode === 'replace_table' (supports full or member-scoped replace) */
   finalTableRows?: Record<string, unknown>[];
   removedCount?: number;
@@ -314,6 +320,7 @@ export const DocumentScannerModal: React.FC<DocumentScannerModalProps> = ({
   // Preview step state
   const [showChangedOnly, setShowChangedOnly] = useState(false);
   const [showRemovedRows, setShowRemovedRows] = useState(false);
+  const [archiveReplaced, setArchiveReplaced] = useState(true);
   const [confirmFullReplace, setConfirmFullReplace] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -444,9 +451,23 @@ export const DocumentScannerModal: React.FC<DocumentScannerModalProps> = ({
     };
   }, [output?.previewUrl]);
 
+  // Active (non-archived) rows shown in main tabs vs already-archived rows preserved safely
   const currentTableExistingRows = useMemo<BaseRecord[]>(() => {
     if (activeResultTarget === 'Family_Member') return [];
-    return vaultData[activeResultTarget] || [];
+    return (vaultData[activeResultTarget] || []).filter(
+      (r) =>
+        !(activeResultTarget === 'Contacts' && r.category === 'Family Member') &&
+        !isRecordArchived(activeResultTarget, r)
+    );
+  }, [activeResultTarget, vaultData]);
+
+  const preservedHiddenTableRows = useMemo<BaseRecord[]>(() => {
+    if (activeResultTarget === 'Family_Member') return [];
+    return (vaultData[activeResultTarget] || []).filter(
+      (r) =>
+        (activeResultTarget === 'Contacts' && r.category === 'Family Member') ||
+        isRecordArchived(activeResultTarget, r)
+    );
   }, [activeResultTarget, vaultData]);
 
   const primaryEditableRecord = editableRecords[0] || {};
@@ -556,15 +577,26 @@ export const DocumentScannerModal: React.FC<DocumentScannerModalProps> = ({
     const removedIds = new Set(removedRows.map((r) => r._id));
     const keptRows = currentTableExistingRows.filter((r) => !removedIds.has(r._id));
     const incomingNormalized = editableRecords.map((rec) => normalizeTablePayload(activeResultTarget, rec));
+    const archivedFromReplaced = archiveReplaced
+      ? removedRows.map((r) =>
+          buildArchivedRecordPayload(activeResultTarget, r, 'Replaced via PDF')
+        )
+      : [];
     return {
       useMemberScope,
       scopeLabel: useMemberScope
-        ? `${detectedCommonMember}’s rows in ${activeResultTarget}`
-        : `all rows in ${activeResultTarget}`,
+        ? `${detectedCommonMember}’s active rows in ${activeResultTarget}`
+        : `all active rows in ${activeResultTarget}`,
       removedRows,
       keptRows,
       incomingNormalized,
-      finalTableRows: [...keptRows, ...incomingNormalized],
+      activeTotalAfter: keptRows.length + incomingNormalized.length,
+      finalTableRows: [
+        ...preservedHiddenTableRows,
+        ...archivedFromReplaced,
+        ...keptRows,
+        ...incomingNormalized,
+      ],
     };
   }, [
     activeResultTarget,
@@ -573,6 +605,8 @@ export const DocumentScannerModal: React.FC<DocumentScannerModalProps> = ({
     detectedCommonMember,
     memberScopedRowsToRemove,
     currentTableExistingRows,
+    preservedHiddenTableRows,
+    archiveReplaced,
     editableRecords,
   ]);
 
@@ -613,7 +647,9 @@ export const DocumentScannerModal: React.FC<DocumentScannerModalProps> = ({
       return;
     }
 
-    const existingRows = vaultData[target] || [];
+    const existingRows = (vaultData[target] || []).filter(
+      (r) => !(target === 'Contacts' && r.category === 'Family Member') && !isRecordArchived(target, r)
+    );
     const ctxRec = contextRecord && contextRecord.table === target ? contextRecord.record : null;
 
     if (hydrated.length === 1) {
@@ -1019,14 +1055,16 @@ export const DocumentScannerModal: React.FC<DocumentScannerModalProps> = ({
         });
       } else if (tableSaveMode === 'merge_record' || tableSaveMode === 'replace_record') {
         if (!tableRecordDiff) throw new Error('Unable to compute record preview.');
-        const targetId =
-          selectedExistingRecord?._id ||
-          (contextRecord?.table === activeResultTarget ? contextRecord.record?._id : undefined);
+        const targetRec =
+          selectedExistingRecord ||
+          (contextRecord?.table === activeResultTarget ? contextRecord.record : null);
         await onFinaliseTable({
           table: activeResultTarget,
           mode: tableSaveMode,
           records: [tableRecordDiff.finalPayload],
-          targetRecordId: targetId,
+          targetRecordId: targetRec?._id,
+          replacedOriginalRecord: tableSaveMode === 'replace_record' ? targetRec : null,
+          archiveReplaced: tableSaveMode === 'replace_record' ? archiveReplaced : false,
         });
       } else if (tableSaveMode === 'replace_table') {
         if (!tableReplacePlan) throw new Error('Unable to compute table replacement plan.');
@@ -1034,6 +1072,7 @@ export const DocumentScannerModal: React.FC<DocumentScannerModalProps> = ({
           table: activeResultTarget,
           mode: 'replace_table',
           records: tableReplacePlan.incomingNormalized,
+          archiveReplaced,
           finalTableRows: tableReplacePlan.finalTableRows,
           removedCount: tableReplacePlan.removedRows.length,
           scopeLabel: tableReplacePlan.scopeLabel,
@@ -2054,7 +2093,7 @@ export const DocumentScannerModal: React.FC<DocumentScannerModalProps> = ({
                 (tableSaveMode === 'merge_record' || tableSaveMode === 'replace_record') &&
                 tableRecordDiff && (
                   <div
-                    className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                    className={`p-4 rounded-xl border space-y-2.5 ${
                       tableSaveMode === 'merge_record'
                         ? 'bg-indigo-50 border-indigo-200'
                         : 'bg-amber-50 border-amber-300'
@@ -2086,51 +2125,100 @@ export const DocumentScannerModal: React.FC<DocumentScannerModalProps> = ({
                         </p>
                       </div>
                     </div>
+                    {tableSaveMode === 'replace_record' && selectedExistingRecord && (
+                      <label className="flex items-center gap-2 text-xs font-semibold text-amber-950 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={archiveReplaced}
+                          onChange={(e) => setArchiveReplaced(e.target.checked)}
+                          className="rounded border-amber-400 text-indigo-600"
+                        />
+                        <span>
+                          Keep previous version safely in <strong>Archive Data</strong> before replacing (Recommended)
+                        </span>
+                      </label>
+                    )}
                   </div>
                 )}
 
               {activeResultTarget !== 'Family_Member' &&
                 tableSaveMode === 'replace_table' &&
                 tableReplacePlan && (
-                  <div className="p-4 rounded-xl bg-rose-50 border border-rose-300 space-y-2">
+                  <div
+                    className={`p-4 rounded-xl border space-y-2.5 ${
+                      archiveReplaced
+                        ? 'bg-amber-50 border-amber-300'
+                        : 'bg-rose-50 border-rose-300'
+                    }`}
+                  >
                     <div className="flex items-start gap-2.5">
-                      <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                      {archiveReplaced ? (
+                        <Archive className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                      ) : (
+                        <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                      )}
                       <div>
-                        <div className="text-sm font-bold text-rose-950">
+                        <div className="text-sm font-bold text-slate-900">
                           Preview: Full Replace ({tableReplacePlan.scopeLabel})
                         </div>
-                        <p className="text-xs text-rose-800 mt-0.5">
-                          <strong>{tableReplacePlan.removedRows.length}</strong> existing row
+                        <p className="text-xs text-slate-700 mt-0.5">
+                          <strong>{tableReplacePlan.removedRows.length}</strong> active row
                           {tableReplacePlan.removedRows.length === 1 ? '' : 's'} will be{' '}
-                          <strong>permanently removed</strong> and replaced by{' '}
+                          <strong>
+                            {archiveReplaced
+                              ? 'removed from the main tab and moved to Archive Data'
+                              : 'permanently deleted'}
+                          </strong>{' '}
+                          and replaced by{' '}
                           <strong>{tableReplacePlan.incomingNormalized.length}</strong> row
                           {tableReplacePlan.incomingNormalized.length === 1 ? '' : 's'} from this PDF.
                           {tableReplacePlan.keptRows.length > 0 && (
                             <>
                               {' '}
-                              ({tableReplacePlan.keptRows.length} other family members&apos; rows in{' '}
-                              {activeResultTarget} will be preserved.)
+                              ({tableReplacePlan.keptRows.length} other family members&apos; active rows in{' '}
+                              {activeResultTarget} stay untouched.)
                             </>
                           )}
                         </p>
                       </div>
                     </div>
-                    <div className="flex flex-wrap gap-2 pt-1 text-[11px] font-bold">
-                      <span className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800">
-                        Removing: −{tableReplacePlan.removedRows.length}
+                    <div className="flex flex-wrap gap-2 pt-0.5 text-[11px] font-bold">
+                      <span
+                        className={`px-2.5 py-1 rounded-lg ${
+                          archiveReplaced
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-rose-100 text-rose-800'
+                        }`}
+                      >
+                        {archiveReplaced ? 'Moving to Archive' : 'Deleting'}:{' '}
+                        {tableReplacePlan.removedRows.length}
                       </span>
                       {tableReplacePlan.keptRows.length > 0 && (
                         <span className="px-2.5 py-1 rounded-lg bg-sky-100 text-sky-800">
-                          Preserved: {tableReplacePlan.keptRows.length}
+                          Kept Active: {tableReplacePlan.keptRows.length}
                         </span>
                       )}
                       <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800">
-                        Writing from PDF: +{tableReplacePlan.incomingNormalized.length}
+                        New Active from PDF: +{tableReplacePlan.incomingNormalized.length}
                       </span>
                       <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-white">
-                        Final Total in {activeResultTarget}: {tableReplacePlan.finalTableRows.length}
+                        Active in Main Tab After Save: {tableReplacePlan.activeTotalAfter}
                       </span>
                     </div>
+                    {tableReplacePlan.removedRows.length > 0 && (
+                      <label className="flex items-center gap-2 pt-1 text-xs font-semibold text-slate-800 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={archiveReplaced}
+                          onChange={(e) => setArchiveReplaced(e.target.checked)}
+                          className="rounded border-slate-400 text-indigo-600"
+                        />
+                        <span>
+                          Move replaced row{tableReplacePlan.removedRows.length === 1 ? '' : 's'} to{' '}
+                          <strong>Archive Data</strong> instead of permanently deleting (Recommended)
+                        </span>
+                      </label>
+                    )}
                   </div>
                 )}
 
@@ -2408,20 +2496,31 @@ export const DocumentScannerModal: React.FC<DocumentScannerModalProps> = ({
                       )}
                     </div>
 
-                    {/* Destructive confirmation checkbox for Full Table Replace */}
+                    {/* Confirmation checkbox for Full Table Replace */}
                     {isDestructiveReplaceTable && tableReplacePlan && (
-                      <label className="flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-50 border border-rose-300 text-xs text-rose-950 font-semibold cursor-pointer">
+                      <label
+                        className={`flex items-start gap-2.5 p-3.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                          archiveReplaced
+                            ? 'bg-amber-50 border-amber-300 text-amber-950'
+                            : 'bg-rose-50 border-rose-300 text-rose-950'
+                        }`}
+                      >
                         <input
                           type="checkbox"
                           checked={confirmFullReplace}
                           onChange={(e) => setConfirmFullReplace(e.target.checked)}
-                          className="mt-0.5 rounded border-rose-400 text-rose-600 focus:ring-rose-500"
+                          className="mt-0.5 rounded border-slate-400 text-indigo-600 focus:ring-indigo-500"
                         />
                         <span>
-                          I have reviewed the preview above and confirm permanently replacing{' '}
-                          {tableReplacePlan.removedRows.length} existing row
-                          {tableReplacePlan.removedRows.length === 1 ? '' : 's'} ({tableReplacePlan.scopeLabel}) with{' '}
-                          {tableReplacePlan.incomingNormalized.length} row
+                          I have reviewed the preview above and confirm{' '}
+                          {archiveReplaced
+                            ? `moving ${tableReplacePlan.removedRows.length} active row${
+                                tableReplacePlan.removedRows.length === 1 ? '' : 's'
+                              } (${tableReplacePlan.scopeLabel}) to Archive Data and replacing them`
+                            : `permanently deleting ${tableReplacePlan.removedRows.length} existing row${
+                                tableReplacePlan.removedRows.length === 1 ? '' : 's'
+                              } (${tableReplacePlan.scopeLabel}) and replacing them`}{' '}
+                          with {tableReplacePlan.incomingNormalized.length} row
                           {tableReplacePlan.incomingNormalized.length === 1 ? '' : 's'} from this PDF.
                         </span>
                       </label>

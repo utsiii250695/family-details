@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { X, Save, Trash2, Loader2, Sparkles, FileScan } from 'lucide-react';
+import { X, Save, Trash2, Loader2, Sparkles, FileScan, Archive, RotateCcw } from 'lucide-react';
 import { BaseRecord, TABLE_SCHEMAS, TableName } from '../types/vault';
 import { MONTHS, toNum } from '../utils/formatters';
+import { isRecordArchived } from '../utils/archiveUtils';
 
 interface RecordModalProps {
   isOpen: boolean;
@@ -12,6 +13,7 @@ interface RecordModalProps {
   onClose: () => void;
   onSave: (table: TableName, values: Record<string, unknown>, existingId?: string) => Promise<void>;
   onDelete?: (table: TableName, id: string) => Promise<void>;
+  onArchiveToggle?: (table: TableName, record: BaseRecord, currentlyArchived: boolean) => Promise<void>;
   onScanForTable?: (table: TableName, currentValues: Record<string, string>) => void;
 }
 
@@ -26,14 +28,17 @@ export const RecordModal: React.FC<RecordModalProps> = ({
   onClose,
   onSave,
   onDelete,
+  onArchiveToggle,
   onScanForTable,
 }) => {
   const schema = TABLE_SCHEMAS[table];
   const [formValues, setFormValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState('');
+  const recordIsArchived = Boolean(record && isRecordArchived(table, record));
 
   useEffect(() => {
     if (!isOpen) return;
@@ -138,6 +143,20 @@ export const RecordModal: React.FC<RecordModalProps> = ({
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleArchiveToggle = async () => {
+    if (!record?._id || !onArchiveToggle) return;
+    setArchiving(true);
+    setError('');
+    try {
+      await onArchiveToggle(table, record, recordIsArchived);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setArchiving(false);
     }
   };
 
@@ -278,7 +297,28 @@ export const RecordModal: React.FC<RecordModalProps> = ({
 
           {/* Footer Buttons */}
           <div className="pt-4 mt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div>
+            <div className="flex flex-wrap items-center gap-2">
+              {record && onArchiveToggle && (
+                <button
+                  type="button"
+                  disabled={archiving || saving || deleting}
+                  onClick={handleArchiveToggle}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-60 ${
+                    recordIsArchived
+                      ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200'
+                      : 'text-slate-600 bg-slate-100 hover:bg-slate-200/80 border border-slate-200'
+                  }`}
+                >
+                  {archiving ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : recordIsArchived ? (
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  ) : (
+                    <Archive className="w-3.5 h-3.5" />
+                  )}
+                  {recordIsArchived ? 'Restore to Active' : 'Archive'}
+                </button>
+              )}
               {record && onDelete && (
                 confirmDelete ? (
                   <div className="flex items-center gap-2">

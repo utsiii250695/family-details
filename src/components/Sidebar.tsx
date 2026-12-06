@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Smartphone,
   FileScan,
+  Archive,
   X,
 } from 'lucide-react';
 import { isRunningStandalone } from '../pwaInstall';
@@ -31,12 +32,14 @@ export type NavTab =
   | 'contacts'
   | 'wills'
   | 'alerts'
-  | 'sync';
+  | 'sync'
+  | 'archive';
 
 interface SidebarProps {
   activeTab: NavTab;
   onSelect: (tab: NavTab) => void;
   openAlertsCount: number;
+  archivedCount: number;
   mode: 'live' | 'local';
   mobileOpen: boolean;
   onCloseMobile: () => void;
@@ -76,7 +79,10 @@ const NAV_GROUPS: {
   },
   {
     label: 'Database',
-    items: [{ id: 'sync', label: 'Google Sheet Sync', icon: Settings }],
+    items: [
+      { id: 'sync', label: 'Google Sheet Sync', icon: Settings },
+      { id: 'archive', label: 'Archive Data', icon: Archive },
+    ],
   },
 ];
 
@@ -84,6 +90,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   onSelect,
   openAlertsCount,
+  archivedCount,
   mode,
   mobileOpen,
   onCloseMobile,
@@ -151,6 +158,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         }`}
                       >
                         {openAlertsCount}
+                      </span>
+                    )}
+                    {item.id === 'archive' && archivedCount > 0 && (
+                      <span
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                          active ? 'bg-white/20 text-white' : 'bg-slate-800 text-slate-400'
+                        }`}
+                      >
+                        {archivedCount}
                       </span>
                     )}
                   </button>

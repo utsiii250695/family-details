@@ -1,27 +1,31 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Pencil, AlertCircle } from 'lucide-react';
+import { Plus, Pencil, AlertCircle, Archive } from 'lucide-react';
 import { BankAccountRecord, BaseRecord, TableName } from '../../types/vault';
 import { matchesMemberFilter } from '../../utils/formatters';
 import { SensitiveValue } from '../SensitiveValue';
 
 interface BankingViewProps {
   accounts: BankAccountRecord[];
+  archivedCount?: number;
   memberFilter: string;
   searchQuery: string;
   privacyMode: boolean;
   onAdd: (table: TableName, defaults?: Record<string, string | number>) => void;
   onEdit: (table: TableName, record: BaseRecord) => void;
+  onOpenArchive?: (table: TableName) => void;
 }
 
 const CATEGORIES = ['All', 'Savings', 'Current (OD)', 'PPF', 'Demat / Trading', 'Post Office NSS', 'EPF / PF'];
 
 export const BankingView: React.FC<BankingViewProps> = ({
   accounts,
+  archivedCount = 0,
   memberFilter,
   searchQuery,
   privacyMode,
   onAdd,
   onEdit,
+  onOpenArchive,
 }) => {
   const [catFilter, setCatFilter] = useState('All');
   const q = searchQuery.trim().toLowerCase();
@@ -65,15 +69,27 @@ export const BankingView: React.FC<BankingViewProps> = ({
           })}
         </div>
 
-        <button
-          onClick={() =>
-            onAdd('Bank_Accounts', { category: catFilter === 'All' ? 'Savings' : catFilter })
-          }
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Add Account
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {archivedCount > 0 && onOpenArchive && (
+            <button
+              type="button"
+              onClick={() => onOpenArchive('Bank_Accounts')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-slate-600 text-xs font-semibold cursor-pointer"
+            >
+              <Archive className="w-3.5 h-3.5 text-slate-500" />
+              Archive ({archivedCount})
+            </button>
+          )}
+          <button
+            onClick={() =>
+              onAdd('Bank_Accounts', { category: catFilter === 'All' ? 'Savings' : catFilter })
+            }
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Add Account
+          </button>
+        </div>
       </div>
 
       {missingNomineeCount > 0 && (

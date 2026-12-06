@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Pencil, PiggyBank, CalendarCheck2, AlertCircle } from 'lucide-react';
+import { Plus, Pencil, PiggyBank, CalendarCheck2, AlertCircle, Archive } from 'lucide-react';
 import { BaseRecord, FixedDepositRecord, PremiumProvisionRecord, TableName } from '../../types/vault';
 import { formatDate, formatINR, matchesMemberFilter, toNum } from '../../utils/formatters';
 import { SensitiveValue } from '../SensitiveValue';
@@ -7,21 +7,27 @@ import { SensitiveValue } from '../SensitiveValue';
 interface FixedDepositsViewProps {
   fds: FixedDepositRecord[];
   provisions: PremiumProvisionRecord[];
+  archivedFdsCount?: number;
+  archivedProvisionsCount?: number;
   memberFilter: string;
   searchQuery: string;
   privacyMode: boolean;
   onAdd: (table: TableName, defaults?: Record<string, string | number>) => void;
   onEdit: (table: TableName, record: BaseRecord) => void;
+  onOpenArchive?: (table: TableName) => void;
 }
 
 export const FixedDepositsView: React.FC<FixedDepositsViewProps> = ({
   fds,
   provisions,
+  archivedFdsCount = 0,
+  archivedProvisionsCount = 0,
   memberFilter,
   searchQuery,
   privacyMode,
   onAdd,
   onEdit,
+  onOpenArchive,
 }) => {
   const [subTab, setSubTab] = useState<'provisions' | 'register'>('provisions');
   const [fyFilter, setFyFilter] = useState<string>('All');
@@ -113,17 +119,34 @@ export const FixedDepositsView: React.FC<FixedDepositsViewProps> = ({
           </button>
         </div>
 
-        <button
-          onClick={() =>
-            subTab === 'provisions'
-              ? onAdd('Premium_Provisions', { fy_group: 'FY 2026-27', status: 'Active' })
-              : onAdd('Fixed_Deposits', { source_group: 'Active Portfolio', status: 'Active' })
-          }
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          {subTab === 'provisions' ? 'Add Provision' : 'Add Fixed Deposit'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenArchive &&
+            ((subTab === 'provisions' && archivedProvisionsCount > 0) ||
+              (subTab === 'register' && archivedFdsCount > 0)) && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenArchive(subTab === 'provisions' ? 'Premium_Provisions' : 'Fixed_Deposits')
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-slate-600 text-xs font-semibold cursor-pointer"
+                title="View matured, utilized, or closed historical records in Archive"
+              >
+                <Archive className="w-3.5 h-3.5 text-slate-500" />
+                Archive ({subTab === 'provisions' ? archivedProvisionsCount : archivedFdsCount})
+              </button>
+            )}
+          <button
+            onClick={() =>
+              subTab === 'provisions'
+                ? onAdd('Premium_Provisions', { fy_group: 'FY 2026-27', status: 'Active' })
+                : onAdd('Fixed_Deposits', { source_group: 'Active Portfolio', status: 'Active' })
+            }
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            {subTab === 'provisions' ? 'Add Provision' : 'Add Fixed Deposit'}
+          </button>
+        </div>
       </div>
 
       {/* PROVISIONS SUB-TAB */}
@@ -261,9 +284,8 @@ export const FixedDepositsView: React.FC<FixedDepositsViewProps> = ({
                 onChange={(e) => setFdStatusFilter(e.target.value)}
                 className="text-xs px-2.5 py-1 rounded-lg border border-slate-300 bg-white font-medium"
               >
-                <option value="All">All Statuses</option>
+                <option value="All">All Active Statuses</option>
                 <option value="Active">Active</option>
-                <option value="Matured">Matured</option>
                 <option value="Auto-Renewed">Auto-Renewed</option>
               </select>
             </div>
@@ -350,6 +372,25 @@ export const FixedDepositsView: React.FC<FixedDepositsViewProps> = ({
                     </tr>
                   );
                 })}
+                {filteredFDs.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="py-10 text-center text-slate-400">
+                      No active Fixed Deposits match this filter.
+                      {archivedFdsCount > 0 && onOpenArchive && (
+                        <>
+                          {' '}
+                          <button
+                            type="button"
+                            onClick={() => onOpenArchive('Fixed_Deposits')}
+                            className="text-slate-600 underline hover:text-indigo-600 font-semibold cursor-pointer"
+                          >
+                            View {archivedFdsCount} archived FD{archivedFdsCount === 1 ? '' : 's'}
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

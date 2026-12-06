@@ -105,7 +105,20 @@ You can extract data from PDFs and photos directly into the vault without manual
 
 ---
 
-## 5. Privacy Masking & Shortcuts
+## 5. Archive Data (Historical & Replaced Records)
+
+To keep main tabs focused strictly on **active** records, historical items are automatically moved out of the main tabs into **Archive Data** (tucked at the bottom of the Sidebar under **Database** / bottom of **More** on mobile):
+- **Fixed Deposits:** `Matured`, `Closed`, and `Archived` FDs (active and `Auto-Renewed` FDs stay in the main tab).
+- **Premium Provisions:** `Utilized`, `Received`, and `Archived` provisions.
+- **Health Insurance (Mediclaim):** `Lapsed`, `Expired`, `Closed`, `Archived` policies, and historical policies more than 1 year past their renewal date.
+- **Life Insurance & Maturity Inflows:** `Matured`, `Surrendered`, `Lapsed`, and `Archived` policies/inflows.
+- **IDs & Cards / Medicines:** `Expired`, `Surrendered / Cancelled`, `Discontinued`, and `Archived` items.
+- **PDF/JPG Replace:** By default, replacing a record or section via PDF/JPG upload moves the previous version(s) into **Archive Data** instead of deleting them.
+- **1-Click Archive & Restore:** Edit any record to **Archive** it manually, or click **Restore** on any entry inside **Archive Data** to bring it straight back to its active tab. Each tab with archived items also displays a subtle `Archive (N)` pill in its header for quick access.
+
+---
+
+## 6. Privacy Masking & Shortcuts
 
 - **Search anywhere:** Press `⌘K` (Mac) or `Ctrl+K` (Windows) to jump to the global search bar.
 - **Mask sensitive values:** Click **Visible / Masked** in the top bar to hide account numbers, IDs, and financial figures. Revealing masked values requires re-entering your vault password.

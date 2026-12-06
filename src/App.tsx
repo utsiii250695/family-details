@@ -69,6 +69,12 @@ import {
 import { WillsView } from './components/views/WillsView';
 import { AlertsView } from './components/views/AlertsView';
 import { SyncSetupView } from './components/views/SyncSetupView';
+import { ArchiveView } from './components/views/ArchiveView';
+import {
+  buildArchivedRecordPayload,
+  buildRestoredRecordPayload,
+  partitionVaultByArchive,
+} from './utils/archiveUtils';
 
 const STORAGE_API_KEY = 'family_vault_gas_url';
 const SESSION_AUTH_KEY = 'family_vault_session_v1';
@@ -158,6 +164,23 @@ const TAB_TITLES: Record<NavTab, { title: string; subtitle: string }> = {
   wills: { title: 'Wills & Estate Directives', subtitle: 'Family wills, bequest summaries, legal flags & verbatim text' },
   alerts: { title: 'Alerts & Reconciliation Audit', subtitle: 'Expiries, missing nominees & cross-file discrepancies' },
   sync: { title: 'Google Sheet Sync & Setup', subtitle: 'Live database connection, one-click seed import & backups' },
+  archive: { title: 'Archive Data', subtitle: 'Matured FDs, historical health/life policies, expired IDs & replaced records' },
+};
+
+const TABLE_TO_NAV_TAB: Record<TableName, NavTab> = {
+  Contacts: 'contacts',
+  Documents: 'documents',
+  Medical: 'health',
+  Life_Insurance: 'insurance',
+  Jeevan_Dhara: 'insurance',
+  Mediclaim: 'health',
+  Bank_Accounts: 'banking',
+  Fixed_Deposits: 'fds',
+  Premium_Provisions: 'fds',
+  Maturity_Inflows: 'insurance',
+  Lockers_Utilities: 'lockers',
+  Wills: 'wills',
+  Alerts: 'alerts',
 };
 
 export function App() {
@@ -188,6 +211,7 @@ export function App() {
     const saved = sessionStorage.getItem(SESSION_TAB_KEY) as NavTab | null;
     return saved && saved in TAB_TITLES ? saved : 'overview';
   });
+  const [archiveSectionFilter, setArchiveSectionFilter] = useState<TableName | 'All'>('All');
   const [memberFilter, setMemberFilter] = useState('All');
   const [showDeceased, setShowDeceased] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -633,7 +657,7 @@ export function App() {
   };
 
   const openAlertsCount = useMemo(
-    () => data.Alerts.filter((a) => a.status !== 'Resolved').length,
+    () => data.Alerts.filter((a) => a.status !== 'Resolved' && a.status !== 'Archived').length,
     [data.Alerts]
   );
 
@@ -644,10 +668,18 @@ export function App() {
   );
 
   // By default (showDeceased === false), filter vault data to Living persons' details only
-  const visibleData = useMemo(
+  const livingFilteredData = useMemo(
     () => (showDeceased ? data : filterVaultDataForLiving(data, deceasedMembers)),
     [data, showDeceased, deceasedMembers]
   );
+
+  // Separate active records (shown in main tabs & KPIs) from archived/historical records (Archive Data)
+  const {
+    activeData: visibleData,
+    archivedData,
+    archivedCounts,
+    totalArchived,
+  } = useMemo(() => partitionVaultByArchive(livingFilteredData), [livingFilteredData]);
 
   // If Living Only mode is turned back on while a deceased member is selected, reset filter to All
   useEffect(() => {
@@ -666,7 +698,7 @@ export function App() {
     );
   };
 
-  // Dynamically derive family member filter pills from visible (Living by default) profiles + Documents + Medical
+  // Dynamically derive family member filter pills from living (non-deceased) profiles + Documents + Medical
   const dynamicMembers = useMemo(() => {
     const map = new Map<string, string>();
     const addName = (raw?: string) => {
@@ -677,14 +709,40 @@ export function App() {
       if (!showDeceased && deceasedMembers.has(low)) return;
       if (!map.has(low)) map.set(low, m);
     };
-    visibleData.Contacts.filter((c) => c.category === 'Family Member').forEach((c) => {
+    livingFilteredData.Contacts.filter((c) => c.category === 'Family Member').forEach((c) => {
       const { shortName } = parseMemberOffice(c.office_address, c.name);
       addName(shortName);
     });
-    visibleData.Documents.forEach((d) => addName(d.member));
-    visibleData.Medical.forEach((m) => addName(m.member));
+    livingFilteredData.Documents.forEach((d) => addName(d.member));
+    livingFilteredData.Medical.forEach((m) => addName(m.member));
     return ['All', ...Array.from(map.values()).sort(), 'HUF / Family'];
-  }, [visibleData.Contacts, visibleData.Documents, visibleData.Medical, showDeceased, deceasedMembers]);
+  }, [livingFilteredData.Contacts, livingFilteredData.Documents, livingFilteredData.Medical, showDeceased, deceasedMembers]);
+
+  const handleOpenArchive = (section: TableName | 'All' = 'All') => {
+    setArchiveSectionFilter(section);
+    setActiveTab('archive');
+  };
+
+  const handleArchiveToggle = async (
+    table: TableName,
+    record: BaseRecord,
+    currentlyArchived: boolean
+  ) => {
+    const nextPayload = currentlyArchived
+      ? buildRestoredRecordPayload(table, record)
+      : buildArchivedRecordPayload(table, record);
+    await handleSaveRecord(table, nextPayload, record._id);
+    showToast(
+      'success',
+      currentlyArchived
+        ? `Restored record back to active ${table.replace('_', ' ')}.`
+        : `Moved record to Archive Data.`
+    );
+  };
+
+  const handleRestoreArchived = async (table: TableName, record: BaseRecord) => {
+    await handleArchiveToggle(table, record, true);
+  };
 
   // Suggestions for RecordModal autocomplete (both short names and full names)
   const memberSuggestions = useMemo(() => {
@@ -755,8 +813,17 @@ export function App() {
   };
 
   const handleFinaliseScanTable = async (payload: TableFinalisePayload) => {
-    const { table, mode: saveMode, records, targetRecordId, finalTableRows, removedCount, scopeLabel } =
-      payload;
+    const {
+      table,
+      mode: saveMode,
+      records,
+      targetRecordId,
+      replacedOriginalRecord,
+      archiveReplaced,
+      finalTableRows,
+      removedCount,
+      scopeLabel,
+    } = payload;
     const makeId = (idx: number) =>
       `${table.toLowerCase().slice(0, 4)}_${Date.now()}_${idx}_${Math.floor(Math.random() * 10000)}`;
 
@@ -787,11 +854,22 @@ export function App() {
     }
 
     if (saveMode === 'merge_record' || saveMode === 'replace_record') {
+      if (saveMode === 'replace_record' && archiveReplaced && replacedOriginalRecord) {
+        const archivedCopy = buildArchivedRecordPayload(
+          table,
+          replacedOriginalRecord,
+          'Replaced via PDF'
+        );
+        delete archivedCopy._id;
+        await handleSaveRecord(table, archivedCopy);
+      }
       await handleSaveRecord(table, records[0], targetRecordId);
       showToast(
         'success',
         saveMode === 'merge_record'
           ? `Merged extracted fields into ${table}.`
+          : archiveReplaced && replacedOriginalRecord
+          ? `Replaced record in ${table} (previous version saved to Archive Data).`
           : `Replaced existing record in ${table}.`
       );
       return;
@@ -814,7 +892,9 @@ export function App() {
       }
       showToast(
         'success',
-        `Replaced ${removedCount ?? 0} row(s) (${scopeLabel || table}) with ${records.length} extracted record(s).`
+        archiveReplaced
+          ? `Moved ${removedCount ?? 0} row(s) (${scopeLabel || table}) to Archive Data & loaded ${records.length} new record(s).`
+          : `Replaced ${removedCount ?? 0} row(s) (${scopeLabel || table}) with ${records.length} extracted record(s).`
       );
     }
   };
@@ -929,8 +1009,12 @@ export function App() {
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
       <Sidebar
         activeTab={activeTab}
-        onSelect={setActiveTab}
+        onSelect={(tab) => {
+          if (tab === 'archive') setArchiveSectionFilter('All');
+          setActiveTab(tab);
+        }}
         openAlertsCount={openAlertsCount}
+        archivedCount={totalArchived}
         mode={mode}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
@@ -1052,7 +1136,7 @@ export function App() {
           </div>
 
           {/* Family Member Filter Pills */}
-          {['insurance', 'fds', 'banking', 'health', 'documents', 'wills'].includes(activeTab) && (
+          {['insurance', 'fds', 'banking', 'health', 'documents', 'wills', 'archive'].includes(activeTab) && (
             <div className="flex items-center gap-1.5 mt-3 pt-2.5 border-t border-slate-100 overflow-x-auto">
               <span className="text-[11px] font-semibold text-slate-400 mr-1 shrink-0">Member:</span>
               {dynamicMembers.map((m) => (
@@ -1123,86 +1207,106 @@ export function App() {
               provisions={visibleData.Premium_Provisions}
               inflows={visibleData.Maturity_Inflows}
               jeevanDhara={visibleData.Jeevan_Dhara}
+              archivedPoliciesCount={archivedCounts.Life_Insurance}
+              archivedInflowsCount={archivedCounts.Maturity_Inflows}
+              archivedJeevanDharaCount={archivedCounts.Jeevan_Dhara}
               memberFilter={memberFilter}
               searchQuery={searchQuery}
               privacyMode={privacyMode}
               onAdd={openAddModal}
               onEdit={openEditModal}
+              onOpenArchive={handleOpenArchive}
             />
           )}
           {activeTab === 'fds' && (
             <FixedDepositsView
               fds={visibleData.Fixed_Deposits}
               provisions={visibleData.Premium_Provisions}
+              archivedFdsCount={archivedCounts.Fixed_Deposits}
+              archivedProvisionsCount={archivedCounts.Premium_Provisions}
               memberFilter={memberFilter}
               searchQuery={searchQuery}
               privacyMode={privacyMode}
               onAdd={openAddModal}
               onEdit={openEditModal}
+              onOpenArchive={handleOpenArchive}
             />
           )}
           {activeTab === 'banking' && (
             <BankingView
               accounts={visibleData.Bank_Accounts}
+              archivedCount={archivedCounts.Bank_Accounts}
               memberFilter={memberFilter}
               searchQuery={searchQuery}
               privacyMode={privacyMode}
               onAdd={openAddModal}
               onEdit={openEditModal}
+              onOpenArchive={handleOpenArchive}
             />
           )}
           {activeTab === 'health' && (
             <HealthView
               mediclaim={visibleData.Mediclaim}
               medical={visibleData.Medical}
+              archivedMediclaimCount={archivedCounts.Mediclaim}
+              archivedMedicalCount={archivedCounts.Medical}
               memberFilter={memberFilter}
               searchQuery={searchQuery}
               privacyMode={privacyMode}
               onAdd={openAddModal}
               onEdit={openEditModal}
+              onOpenArchive={handleOpenArchive}
             />
           )}
           {activeTab === 'documents' && (
             <DocumentsView
               documents={visibleData.Documents}
               deceasedMembers={deceasedMembers}
+              archivedCount={archivedCounts.Documents}
               memberFilter={memberFilter}
               searchQuery={searchQuery}
               privacyMode={privacyMode}
               onAdd={openAddModal}
               onEdit={openEditModal}
               onScanDocument={() => openScanner('Documents')}
+              onOpenArchive={handleOpenArchive}
             />
           )}
           {activeTab === 'lockers' && (
             <LockersUtilitiesView
               items={visibleData.Lockers_Utilities}
+              archivedCount={archivedCounts.Lockers_Utilities}
               searchQuery={searchQuery}
               privacyMode={privacyMode}
               onAdd={openAddModal}
               onEdit={openEditModal}
+              onOpenArchive={handleOpenArchive}
             />
           )}
           {activeTab === 'contacts' && (
             <ContactsView
               contacts={visibleData.Contacts}
+              archivedCount={archivedCounts.Contacts}
               searchQuery={searchQuery}
               onAdd={openAddModal}
               onEdit={openEditModal}
+              onOpenArchive={handleOpenArchive}
             />
           )}
           {activeTab === 'wills' && (
             <WillsView
               wills={visibleData.Wills}
+              archivedCount={archivedCounts.Wills}
               memberFilter={memberFilter}
               searchQuery={searchQuery}
               onAdd={openAddModal}
               onEdit={openEditModal}
+              onOpenArchive={handleOpenArchive}
             />
           )}
           {activeTab === 'alerts' && (
             <AlertsView
-              alerts={data.Alerts}
+              alerts={visibleData.Alerts}
               searchQuery={searchQuery}
               onAdd={openAddModal}
               onEdit={openEditModal}
@@ -1222,6 +1326,18 @@ export function App() {
               onBulkImport={handleBulkImport}
             />
           )}
+          {activeTab === 'archive' && (
+            <ArchiveView
+              archivedData={archivedData}
+              initialSection={archiveSectionFilter}
+              memberFilter={memberFilter}
+              searchQuery={searchQuery}
+              privacyMode={privacyMode}
+              onEdit={openEditModal}
+              onRestore={handleRestoreArchived}
+              onNavigateToActiveSection={(table) => setActiveTab(TABLE_TO_NAV_TAB[table])}
+            />
+          )}
         </main>
       </div>
 
@@ -1235,6 +1351,7 @@ export function App() {
         onClose={() => setModalState((s) => ({ ...s, isOpen: false }))}
         onSave={handleSaveRecord}
         onDelete={handleDeleteRecord}
+        onArchiveToggle={handleArchiveToggle}
         onScanForTable={(table, currentValues) => {
           const rec = modalState.record;
           setModalState((s) => ({ ...s, isOpen: false }));
@@ -1290,8 +1407,12 @@ export function App() {
       {/* Mobile Bottom Navigation Bar */}
       <MobileBottomNav
         activeTab={activeTab}
-        onSelect={setActiveTab}
+        onSelect={(tab) => {
+          if (tab === 'archive') setArchiveSectionFilter('All');
+          setActiveTab(tab);
+        }}
         openAlertsCount={openAlertsCount}
+        archivedCount={totalArchived}
         onOpenInstallApp={() => setInstallModalOpen(true)}
         onOpenScanner={() => openScanner('auto')}
       />

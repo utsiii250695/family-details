@@ -1,22 +1,26 @@
 import React, { useState } from 'react';
-import { Plus, Pencil, ScrollText, AlertTriangle, ChevronDown, ChevronUp, Users, Building, Scale } from 'lucide-react';
+import { Plus, Pencil, ScrollText, AlertTriangle, ChevronDown, ChevronUp, Users, Building, Scale, Archive } from 'lucide-react';
 import { BaseRecord, TableName, WillRecord } from '../../types/vault';
 import { formatDate, matchesPrimaryPerson } from '../../utils/formatters';
 
 interface WillsViewProps {
   wills: WillRecord[];
+  archivedCount?: number;
   memberFilter: string;
   searchQuery: string;
   onAdd: (table: TableName, defaults?: Record<string, string | number>) => void;
   onEdit: (table: TableName, record: BaseRecord) => void;
+  onOpenArchive?: (table: TableName) => void;
 }
 
 export const WillsView: React.FC<WillsViewProps> = ({
   wills,
+  archivedCount = 0,
   memberFilter,
   searchQuery,
   onAdd,
   onEdit,
+  onOpenArchive,
 }) => {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const q = searchQuery.trim().toLowerCase();
@@ -39,13 +43,25 @@ export const WillsView: React.FC<WillsViewProps> = ({
             Structured bequest summaries, executors, legal audit flags, and verbatim will text
           </p>
         </div>
-        <button
-          onClick={() => onAdd('Wills', { execution_status: 'Unsigned Draft (.doc)' })}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Add Will Record
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {archivedCount > 0 && onOpenArchive && (
+            <button
+              type="button"
+              onClick={() => onOpenArchive('Wills')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-slate-600 text-xs font-semibold cursor-pointer"
+            >
+              <Archive className="w-3.5 h-3.5 text-slate-500" />
+              Archive ({archivedCount})
+            </button>
+          )}
+          <button
+            onClick={() => onAdd('Wills', { execution_status: 'Unsigned Draft (.doc)' })}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Add Will Record
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-5">

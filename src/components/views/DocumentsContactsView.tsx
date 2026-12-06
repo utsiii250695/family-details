@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Pencil, Phone, MapPin, KeyRound, Zap, Flame, Building2, FileScan } from 'lucide-react';
+import { Plus, Pencil, Phone, MapPin, KeyRound, Zap, Flame, Building2, FileScan, Archive } from 'lucide-react';
 import {
   BaseRecord,
   ContactRecord,
@@ -14,12 +14,14 @@ import { classifyDeceasedDocument } from '../DeceasedDossierModal';
 interface DocumentsViewProps {
   documents: DocumentRecord[];
   deceasedMembers: Set<string>;
+  archivedCount?: number;
   memberFilter: string;
   searchQuery: string;
   privacyMode: boolean;
   onAdd: (table: TableName, defaults?: Record<string, string | number>) => void;
   onEdit: (table: TableName, record: BaseRecord) => void;
   onScanDocument?: () => void;
+  onOpenArchive?: (table: TableName) => void;
 }
 
 const DOC_TYPES = [
@@ -40,12 +42,14 @@ const DOC_TYPES = [
 export const DocumentsView: React.FC<DocumentsViewProps> = ({
   documents,
   deceasedMembers,
+  archivedCount = 0,
   memberFilter,
   searchQuery,
   privacyMode,
   onAdd,
   onEdit,
   onScanDocument,
+  onOpenArchive,
 }) => {
   const [typeFilter, setTypeFilter] = useState('All');
   const q = searchQuery.trim().toLowerCase();
@@ -85,6 +89,17 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
           })}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {archivedCount > 0 && onOpenArchive && (
+            <button
+              type="button"
+              onClick={() => onOpenArchive('Documents')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-slate-600 text-xs font-semibold cursor-pointer"
+              title="View expired, cancelled, or archived documents"
+            >
+              <Archive className="w-3.5 h-3.5 text-slate-500" />
+              Archive ({archivedCount})
+            </button>
+          )}
           {onScanDocument && (
             <button
               type="button"
@@ -201,20 +216,23 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
 
 interface LockersUtilitiesViewProps {
   items: LockerUtilityRecord[];
+  archivedCount?: number;
   searchQuery: string;
   privacyMode: boolean;
   onAdd: (table: TableName, defaults?: Record<string, string | number>) => void;
   onEdit: (table: TableName, record: BaseRecord) => void;
   onScanDocument?: () => void;
+  onOpenArchive?: (table: TableName) => void;
 }
 
 export const LockersUtilitiesView: React.FC<LockersUtilitiesViewProps> = ({
   items,
+  archivedCount = 0,
   searchQuery,
   privacyMode,
   onAdd,
   onEdit,
-  onScanDocument,
+  onOpenArchive,
 }) => {
   const q = searchQuery.trim().toLowerCase();
   const filtered = items.filter((i) =>
@@ -234,7 +252,17 @@ export const LockersUtilitiesView: React.FC<LockersUtilitiesViewProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        {archivedCount > 0 && onOpenArchive && (
+          <button
+            type="button"
+            onClick={() => onOpenArchive('Lockers_Utilities')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-slate-600 text-xs font-semibold cursor-pointer"
+          >
+            <Archive className="w-3.5 h-3.5 text-slate-500" />
+            Archive ({archivedCount})
+          </button>
+        )}
         <button
           onClick={() => onAdd('Lockers_Utilities')}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
@@ -305,13 +333,22 @@ export const LockersUtilitiesView: React.FC<LockersUtilitiesViewProps> = ({
 
 interface ContactsViewProps {
   contacts: ContactRecord[];
+  archivedCount?: number;
   searchQuery: string;
   onAdd: (table: TableName, defaults?: Record<string, string | number>) => void;
   onEdit: (table: TableName, record: BaseRecord) => void;
   onScanDocument?: () => void;
+  onOpenArchive?: (table: TableName) => void;
 }
 
-export const ContactsView: React.FC<ContactsViewProps> = ({ contacts, searchQuery, onAdd, onEdit }) => {
+export const ContactsView: React.FC<ContactsViewProps> = ({
+  contacts,
+  archivedCount = 0,
+  searchQuery,
+  onAdd,
+  onEdit,
+  onOpenArchive,
+}) => {
   const q = searchQuery.trim().toLowerCase();
   const filtered = contacts
     .filter((c) => c.category !== 'Family Member')
@@ -325,7 +362,17 @@ export const ContactsView: React.FC<ContactsViewProps> = ({ contacts, searchQuer
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        {archivedCount > 0 && onOpenArchive && (
+          <button
+            type="button"
+            onClick={() => onOpenArchive('Contacts')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-slate-600 text-xs font-semibold cursor-pointer"
+          >
+            <Archive className="w-3.5 h-3.5 text-slate-500" />
+            Archive ({archivedCount})
+          </button>
+        )}
         <button
           onClick={() => onAdd('Contacts')}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"

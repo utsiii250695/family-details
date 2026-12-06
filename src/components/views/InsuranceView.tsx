@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Pencil, Shield, Calendar, TrendingUp, Coins, Award, Info } from 'lucide-react';
+import { Plus, Pencil, Shield, Calendar, TrendingUp, Coins, Award, Info, Archive } from 'lucide-react';
 import {
   BaseRecord,
   JeevanDharaRecord,
@@ -23,11 +23,15 @@ interface InsuranceViewProps {
   provisions: PremiumProvisionRecord[];
   inflows: MaturityInflowRecord[];
   jeevanDhara: JeevanDharaRecord[];
+  archivedPoliciesCount?: number;
+  archivedInflowsCount?: number;
+  archivedJeevanDharaCount?: number;
   memberFilter: string;
   searchQuery: string;
   privacyMode: boolean;
   onAdd: (table: TableName, defaults?: Record<string, string | number>) => void;
   onEdit: (table: TableName, record: BaseRecord) => void;
+  onOpenArchive?: (table: TableName) => void;
 }
 
 type SubTab = 'policies' | 'monthly' | 'yoy' | 'inflows' | 'jeevan_dhara';
@@ -37,11 +41,15 @@ export const InsuranceView: React.FC<InsuranceViewProps> = ({
   provisions,
   inflows,
   jeevanDhara,
+  archivedPoliciesCount = 0,
+  archivedInflowsCount = 0,
+  archivedJeevanDharaCount = 0,
   memberFilter,
   searchQuery,
   privacyMode,
   onAdd,
   onEdit,
+  onOpenArchive,
 }) => {
   const [subTab, setSubTab] = useState<SubTab>('policies');
   const [statusFilter, setStatusFilter] = useState<string>('All');
@@ -184,21 +192,51 @@ export const InsuranceView: React.FC<InsuranceViewProps> = ({
           })}
         </div>
 
-        <button
-          onClick={() => {
-            if (subTab === 'jeevan_dhara') onAdd('Jeevan_Dhara');
-            else if (subTab === 'inflows') onAdd('Maturity_Inflows');
-            else onAdd('Life_Insurance', { status: 'Active', sr_no: policies.length + 1 });
-          }}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          {subTab === 'jeevan_dhara'
-            ? 'Add Jeevan Dhara'
-            : subTab === 'inflows'
-            ? 'Add Maturity Inflow'
-            : 'Add Life Policy'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenArchive &&
+            ((subTab === 'policies' && archivedPoliciesCount > 0) ||
+              (subTab === 'inflows' && archivedInflowsCount > 0) ||
+              (subTab === 'jeevan_dhara' && archivedJeevanDharaCount > 0)) && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenArchive(
+                    subTab === 'jeevan_dhara'
+                      ? 'Jeevan_Dhara'
+                      : subTab === 'inflows'
+                      ? 'Maturity_Inflows'
+                      : 'Life_Insurance'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-slate-600 text-xs font-semibold cursor-pointer"
+                title="View matured, surrendered, or archived records"
+              >
+                <Archive className="w-3.5 h-3.5 text-slate-500" />
+                Archive (
+                {subTab === 'jeevan_dhara'
+                  ? archivedJeevanDharaCount
+                  : subTab === 'inflows'
+                  ? archivedInflowsCount
+                  : archivedPoliciesCount}
+                )
+              </button>
+            )}
+          <button
+            onClick={() => {
+              if (subTab === 'jeevan_dhara') onAdd('Jeevan_Dhara');
+              else if (subTab === 'inflows') onAdd('Maturity_Inflows');
+              else onAdd('Life_Insurance', { status: 'Active', sr_no: policies.length + 1 });
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            {subTab === 'jeevan_dhara'
+              ? 'Add Jeevan Dhara'
+              : subTab === 'inflows'
+              ? 'Add Maturity Inflow'
+              : 'Add Life Policy'}
+          </button>
+        </div>
       </div>
 
       {/* TAB 1: POLICIES TABLE */}
@@ -206,7 +244,7 @@ export const InsuranceView: React.FC<InsuranceViewProps> = ({
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
           <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
             <div className="flex flex-wrap items-center gap-2">
-              {['All', 'Active', 'Paid-Up', 'Annuity', 'Matured'].map((st) => (
+              {['All', 'Active', 'Paid-Up', 'Annuity'].map((st) => (
                 <button
                   key={st}
                   onClick={() => setStatusFilter(st)}
