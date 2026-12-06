@@ -155,7 +155,7 @@ const TAB_TITLES: Record<NavTab, { title: string; subtitle: string }> = {
   overview: { title: 'Family Command Center', subtitle: 'Consolidated wealth, policies, cashflow & urgent flags' },
   members: { title: 'Family Members', subtitle: 'Add family members, manage profiles, blood groups & quick-add records' },
   insurance: { title: 'Life Insurance & Premium Schedule', subtitle: 'Active policies, monthly matrix, 10-yr YoY, inflows & Jeevan Dhara' },
-  fds: { title: 'Fixed Deposits & Provisions', subtitle: 'Earmarked premium-funding FDs and complete FD register' },
+  fds: { title: 'Fixed Deposits & Provisions', subtitle: 'Unified FD register & premium provisions sorted ascending by maturity date' },
   banking: { title: 'Banking, PPF, Demat & EPF', subtitle: 'Savings, OD, PPF, Post Office NSS, Trading/Demat & UANs' },
   health: { title: 'Mediclaim, Cards & Daily Medicines', subtitle: 'Health policies, blood groups, hospital IDs & prescriptions' },
   documents: { title: 'Identity Documents & Cards', subtitle: 'Passports, DL, PAN, Aadhaar, Credit/Debit Cards & memberships' },
