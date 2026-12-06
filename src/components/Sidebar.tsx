@@ -63,7 +63,7 @@ const NAV_GROUPS: {
     label: 'Wealth & Policies',
     items: [
       { id: 'insurance', label: 'Life Insurance & YoY', icon: Shield },
-      { id: 'fds', label: 'FDs & Provisions', icon: PiggyBank },
+      { id: 'fds', label: 'Fixed Deposits', icon: PiggyBank },
       { id: 'banking', label: 'Banking, PPF & Demat', icon: Landmark },
     ],
   },
